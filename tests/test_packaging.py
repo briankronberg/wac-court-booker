@@ -42,3 +42,16 @@ def test_setup_gives_the_shortcuts_the_icon():
     assert "IconLocation" in text[start:start + 800]
     line = next(l for l in text.splitlines() if "$icon = &" in l)
     assert " -I -c " in line   # isolated: never the copy in the current folder
+
+
+def test_setup_records_what_it_installs_and_ships_the_uninstaller():
+    setup = ROOT / "setup.ps1"
+    cmd = ROOT / "setup.cmd"
+    if not setup.exists() or not cmd.exists():
+        pytest.skip("setup scripts aren't next to the tests")
+    s = setup.read_text(encoding="utf-8")
+    assert "Note-Install 'python' 'winget'" in s and "Note-Install 'python' 'python.org'" in s
+    assert "CurrentVersion\\Uninstall\\WACCourtBooker" in s and "uninstall.cmd" in s
+    c = cmd.read_text(encoding="utf-8")
+    assert "installed-pwsh.txt" in c
+    assert (ROOT / "uninstall.ps1").exists() and (ROOT / "uninstall.cmd").exists()

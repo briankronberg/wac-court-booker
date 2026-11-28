@@ -6,6 +6,7 @@ normal process so Task Scheduler sees the same files as the person does.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -72,3 +73,26 @@ def ensure() -> Path:
     for d in (home(), logs_dir(), locks_dir()):
         d.mkdir(parents=True, exist_ok=True)
     return home()
+
+
+def install_file() -> Path:
+    """What setup and the app changed on this PC (for the uninstall)."""
+    return home() / "install.json"
+
+
+def read_install_record() -> dict:
+    try:
+        data = json.loads(install_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def note_install(key: str, value, only_if_missing: bool = False) -> None:
+    """Record one fact in install.json (keeping the others)."""
+    rec = read_install_record()
+    if only_if_missing and key in rec:
+        return
+    rec[key] = value
+    ensure()
+    install_file().write_text(json.dumps(rec, indent=1), encoding="utf-8")

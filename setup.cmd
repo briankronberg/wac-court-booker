@@ -13,12 +13,15 @@ echo Installing PowerShell 7 ^(needed by WAC Court Booker^)...
 where winget >nul 2>nul && winget install --id Microsoft.PowerShell -e --source winget --accept-source-agreements --accept-package-agreements
 if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" (
   set "PWSH=%ProgramFiles%\PowerShell\7\pwsh.exe"
+  if not exist "%LOCALAPPDATA%\WAC Court Booker" mkdir "%LOCALAPPDATA%\WAC Court Booker"
+  > "%LOCALAPPDATA%\WAC Court Booker\installed-pwsh.txt" echo winget
   goto run
 )
 rem No winget, or it failed: fetch PowerShell 7 into the app's own folder; no admin needed.
 rem Windows PowerShell 5.1 does this one download because it's the only PowerShell present.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0get-pwsh.ps1"
 if exist "%PRIVATE_PWSH%" set "PWSH=%PRIVATE_PWSH%"
+if exist "%PRIVATE_PWSH%" > "%LOCALAPPDATA%\WAC Court Booker\installed-pwsh.txt" echo private
 if defined PWSH goto run
 echo.
 echo PowerShell 7 couldn't be installed. Install it from https://aka.ms/powershell, then run setup.cmd again.
