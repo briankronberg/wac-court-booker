@@ -280,6 +280,46 @@ try {
     Pop-Location
     $summary = ($r.text -split "`n" | Where-Object { $_ -match 'passed|failed|error' } | Select-Object -Last 1)
     Rec 'unit tests' ($r.code -eq 0) "$summary"
+
+    # 10. Uninstall, only when the host asked for it (-Uninstall makes uninstall.flag in $in).
+    #     Seed what it must remove, run it unattended as Settings > Apps does, then check
+    #     that nothing is left.
+    if (Test-Path (Join-Path $in 'uninstall.flag')) {
+        # $app is about to be deleted, so keep its logs and results here first.
+        foreach ($f in 'logs\wac-booker.log', 'results.jsonl', 'bookings.yaml') {
+            Copy-Item (Join-Path $app $f) $out -ErrorAction SilentlyContinue
+        }
+
+        # Two saved passwords, stored by the app's own Python in Credential Manager, and
+        # wake timers turned on by the app (its setting before is recorded for the check).
+        Run-Native $vpy @('-I', '-c', "import keyring; keyring.set_password('WAC Court Booker','sandbox-user','not-a-real-password'); keyring.set_password('WAC Court Booker email','me@example.com','not-a-real-password')") 'seed-creds.txt' | Out-Null
+        # Wake timers off first, so the app's change and the restore are both real.
+        powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
+        powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
+        powercfg /setactive SCHEME_CURRENT | Out-Null
+        $wakeBefore = (powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE | Select-String 'Current AC Power Setting Index').ToString()
+        Run-Native $vpy @('-I', '-c', 'from wacbooker import scheduler; print(scheduler.enable_wake_timers())') 'seed-wake.txt' | Out-Null
+        $wakeOn = (powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE | Select-String 'Current AC Power Setting Index').ToString()
+        Rec 'uninstall: wake timers turned on first' ($wakeOn -ne $wakeBefore) "on=$($wakeOn.Trim())"
+        Rec 'uninstall: seeded' ((cmdkey /list | Select-String 'WAC Court Booker').Count -ge 2) "creds=$((cmdkey /list | Select-String 'WAC Court Booker').Count)"
+
+        $r = Run-Native 'cmd.exe' @('/c', (Join-Path $app 'uninstall.cmd'), '-Yes') 'uninstall.txt'
+        Copy-Item (Join-Path $env:TEMP 'wac-court-booker-uninstall.log') $out -ErrorAction SilentlyContinue
+
+        Rec 'uninstall: no errors from the .cmd' (-not ($r.text -match 'cannot find the path')) "exit=$($r.code), 'cannot find the path' in output=$($r.text -match 'cannot find the path')"
+        Rec 'uninstall: app folder gone' ((-not (Test-Path $app)) -and $r.code -eq 0) "exit=$($r.code)"
+        $left = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like '\WAC Court Booker\*' })
+        Rec 'uninstall: tasks gone' ($left.Count -eq 0) "left=$($left.Count)"
+        $c = @(cmdkey /list | Select-String 'WAC Court Booker')
+        Rec 'uninstall: saved passwords gone' ($c.Count -eq 0) "left=$($c.Count)"
+        $l = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'WAC Court Booker.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'WAC Court Booker.lnk') | Where-Object { Test-Path $_ })
+        $k = @('HKCU:\Software\Classes\AppUserModelId\WACCourtBooker', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WACCourtBooker' | Where-Object { Test-Path $_ })
+        Rec 'uninstall: shortcuts and registry gone' ($l.Count -eq 0 -and $k.Count -eq 0) "shortcuts=$($l.Count) keys=$($k.Count)"
+        $wakeAfter = (powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE | Select-String 'Current AC Power Setting Index').ToString()
+        Rec 'uninstall: wake timers back' ($wakeAfter -eq $wakeBefore) "before=$($wakeBefore.Trim()) after=$($wakeAfter.Trim())"
+        $pyLeft = @((Join-Path $env:LOCALAPPDATA 'Programs\Python\Python314\python.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher\py.exe') | Where-Object { Test-Path $_ })
+        Rec 'uninstall: Python and PowerShell 7 gone' ($pyLeft.Count -eq 0 -and -not (Test-Path (Join-Path $app 'pwsh\pwsh.exe'))) "python files left=$($pyLeft -join ', ')"
+    }
 }
 catch {
     Rec 'driver' $false $_.Exception.Message

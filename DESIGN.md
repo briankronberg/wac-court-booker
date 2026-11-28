@@ -225,6 +225,26 @@ A setting in the menu (**Logins → Browser**, and in `bookings.yaml` as `browse
 - The scheduled task runs `runner.run_and_report`: the run, then one plain email with what that run's notifications said. Below a "details for troubleshooting" divider it adds only the engine's timing lines, never the "signed in as" line or the booking's description, and any number of 5 or more digits is masked. A guard-slot run emails only when its outcome is unknown; otherwise the booking's own run reports the guard.
 - **Settings → Email after each booking** saves the addresses and the password and has **Send test email**.
 
+## Uninstall
+
+- `uninstall.cmd` copies `uninstall.ps1` to %TEMP% and runs it with Windows PowerShell 5.1, on one command line, because the app folder holding the .cmd is deleted while it runs, and the uninstall may remove PowerShell 7. It's shipped in the zip, copied into the app folder by setup, and registered under HKCU `...\CurrentVersion\Uninstall\WACCourtBooker`, so Windows Settings → Apps runs it.
+- It asks for YES (`-Yes` skips; `-DryRun` only lists). It closes the app (the page server's /api/quit, then stops anything still running from the venv), then removes:
+  - the scheduled tasks under `\WAC Court Booker\` and the folders themselves;
+  - every Credential Manager entry whose target contains "WAC Court Booker" (club logins and the email account), using `cmdkey`;
+  - both shortcuts;
+  - the AppUserModelId and Uninstall registry keys;
+  - the app folder.
+- It restores the wake-timer setting from `install.json` (`wake_timers_before`, which `scheduler.enable_wake_timers` records before it first changes it).
+- `install.json` (in the app folder) records what setup installed: `python` (`winget` or `python.org`, plus `python_version`) and `pwsh` (`winget`, or `private` inside the app folder). Setup writes a key only if it's missing, so a later update can't change what the first install did. The uninstall removes Python or PowerShell 7 only when they're recorded there, through winget or Python's own uninstaller. Installs from before 0.7.0 have no record, so their Python and PowerShell stay.
+- The sandbox test with `-Uninstall` installs on a clean sandbox, adds two saved passwords and turns wake timers on, runs `uninstall.cmd -Yes`, then checks each of these is gone or back as it was:
+  - the folder;
+  - the tasks;
+  - the saved passwords;
+  - the shortcuts and registry keys;
+  - the wake-timer setting;
+  - Python;
+  - PowerShell 7.
+
 ## Lessons carried over from the author's system
 
 - A slot opens exactly 169 hours before it starts. The site starts accepting about 43–45 seconds after that.

@@ -32,13 +32,17 @@
   it), then the checks run again, including the signed-in ones if a login was typed in.
   Takes seconds plus the checks, since PowerShell 7 and Python are already there. It
   doesn't retest a first install, so run a clean test before a release.
+.PARAMETER Uninstall
+  After all the checks, run the uninstaller and check nothing is left. Only for a clean run
+  (not -Reuse); the sandbox can't be reused afterwards.
 #>
 param(
     [string]$Zip,
     [int]$TimeoutMinutes = 40,
     [switch]$KeepOpen,
     [switch]$HandsOn,
-    [switch]$Reuse
+    [switch]$Reuse,
+    [switch]$Uninstall
 )
 if ($HandsOn -and $TimeoutMinutes -lt 150) { $TimeoutMinutes = 150 }
 if ($HandsOn) { $KeepOpen = $true }
@@ -110,9 +114,11 @@ if ($Zip) {
     Remove-Item -Recurse -Force (Join-Path $run 'stage')
 }
 Set-Content (Join-Path $inDir 'expected-version.txt') $version
-Remove-Item (Join-Path $inDir 'interactive.txt'), (Join-Path $inDir 'update.txt') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $inDir 'interactive.txt'), (Join-Path $inDir 'update.txt'), (Join-Path $inDir 'uninstall.flag') -ErrorAction SilentlyContinue
 if ($HandsOn) { Set-Content (Join-Path $inDir 'interactive.txt') 'hands-on' }
 if ($Reuse) { Set-Content (Join-Path $inDir 'update.txt') "update-$stamp" }
+if ($Uninstall -and $Reuse) { Write-Warning "-Uninstall is ignored with -Reuse: the sandbox can't be reused after an uninstall." }
+elseif ($Uninstall) { New-Item -ItemType File (Join-Path $inDir 'uninstall.flag') | Out-Null }
 foreach ($f in 'inside.cmd', 'inside.ps1', 'make_booking.py', 'cleanup_old.py') { Copy-Item (Join-Path $PSScriptRoot $f) $inDir }
 # The unit tests aren't in a release zip, so they go in separately (with pyproject.toml,
 # which the version test reads from the folder above tests).

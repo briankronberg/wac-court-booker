@@ -273,7 +273,24 @@ def wake_timers_on() -> bool | None:
     return int(vals[0], 16) != 0
 
 
+def _wake_timer_values() -> tuple[int, int] | None:
+    """(AC, DC) RTCWAKE setting indexes of the current power plan, or None."""
+    try:
+        r = subprocess.run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_SLEEP", "RTCWAKE"],
+                           capture_output=True, text=True, timeout=30)
+    except OSError:
+        return None
+    ac = re.findall(r"Current AC Power Setting Index:\s*0x([0-9a-f]+)", r.stdout, re.I)
+    dc = re.findall(r"Current DC Power Setting Index:\s*0x([0-9a-f]+)", r.stdout, re.I)
+    if not ac or not dc:
+        return None
+    return int(ac[0], 16), int(dc[0], 16)
+
+
 def enable_wake_timers() -> tuple[bool, str]:
+    before = _wake_timer_values()
+    if before is not None:
+        paths.note_install("wake_timers_before", {"ac": before[0], "dc": before[1]}, only_if_missing=True)
     cmds = [["powercfg", "/setacvalueindex", "SCHEME_CURRENT", "SUB_SLEEP", "RTCWAKE", "1"],
             ["powercfg", "/setdcvalueindex", "SCHEME_CURRENT", "SUB_SLEEP", "RTCWAKE", "1"],
             ["powercfg", "/setactive", "SCHEME_CURRENT"]]

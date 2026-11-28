@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- **Uninstall.** WAC Court Booker now appears in Windows **Settings → Apps**, where **Uninstall** removes:
+  - its scheduled tasks;
+  - its saved passwords;
+  - its shortcuts;
+  - its folder (the app, its browser, your bookings and history).
+
+  It puts the wake-timer setting back the way it was. It also removes Python and PowerShell 7 if setup installed them. If they were on the PC already, they stay. **uninstall.cmd** in the release folder does the same.
+
 ## 0.6.5
 
 - **Fix:** setup could point the shortcuts' tennis-ball icon at the wrong copy of the app when it was started from a folder holding the app's source files. It now always uses the installed app's icon.

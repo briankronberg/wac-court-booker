@@ -98,6 +98,7 @@ function Install-PythonFromPythonOrg {
         if ($p.ExitCode) { throw "the Python installer stopped with code $($p.ExitCode)" }
     }
     finally { Remove-Item $exe -ErrorAction SilentlyContinue }
+    return $version
 }
 
 function Update-PathFromRegistry {
@@ -106,27 +107,40 @@ function Update-PathFromRegistry {
                 (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')
 }
 
+function Note-Install($key, $value) {
+    # install.json: what setup installed, for the uninstall. Merged: the app writes to it too.
+    $f = Join-Path $app 'install.json'
+    $rec = @{}
+    if (Test-Path $f) { try { $rec = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable } catch { $rec = @{} } }
+    if (-not $rec.ContainsKey($key)) { $rec[$key] = $value; $rec | ConvertTo-Json | Set-Content $f -Encoding UTF8 }
+}
+
 try {
     Write-Host "WAC Court Booker setup" -ForegroundColor Green
     Write-Host "Installing to $app"
+    $pwshNote = Join-Path $app 'installed-pwsh.txt'
+    if (Test-Path $pwshNote) { Note-Install 'pwsh' ((Get-Content $pwshNote -Raw).Trim()); Remove-Item $pwshNote -Force }
     # Files from a downloaded zip carry the "from the internet" mark; clear it.
     Get-ChildItem -Path $src -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
 
     Step "Python"
     $py = Find-Python
     $haveWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+    $hadLauncher = [bool](Get-Command py -ErrorAction SilentlyContinue)
     if (-not $py -and $haveWinget) {
         Write-Host "Python 3.11 or newer isn't installed. Installing Python 3.13 (this takes a minute)..."
         winget install --id Python.Python.3.13 -e --source winget --scope user --silent --accept-source-agreements --accept-package-agreements
         Update-PathFromRegistry
         $py = Find-Python
+        if ($py) { Note-Install 'python' 'winget'; if (-not $hadLauncher) { Note-Install 'py_launcher' 'yes' } }
     }
     if (-not $py) {
         if ($haveWinget) { Write-Host "winget didn't install it; downloading Python from python.org instead..." }
         else { Write-Host "Python 3.11 or newer isn't installed. Downloading it from python.org (this takes a minute)..." }
-        Install-PythonFromPythonOrg
+        $pyVersion = Install-PythonFromPythonOrg
         Update-PathFromRegistry
         $py = Find-Python
+        if ($py) { Note-Install 'python' 'python.org'; Note-Install 'python_version' $pyVersion; if (-not $hadLauncher) { Note-Install 'py_launcher' 'yes' } }
     }
     if (-not $py) {
         throw "Python couldn't be installed automatically. Install Python 3.13 from python.org (tick 'Add to PATH'), then run setup.cmd again."
@@ -196,6 +210,22 @@ try {
     }
     Save-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'WAC Court Booker.lnk')
     Write-Host "Start-menu shortcut: WAC Court Booker"
+
+    # The uninstaller lives in the app folder; Settings > Apps runs it.
+    foreach ($f in 'uninstall.ps1', 'uninstall.cmd') {
+        if (Test-Path (Join-Path $src $f)) { Copy-Item (Join-Path $src $f) (Join-Path $app $f) -Force }
+    }
+    $un = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WACCourtBooker'
+    New-Item -Path $un -Force | Out-Null
+    $appVer = & $vpy -I -m wacbooker version
+    $props = @{ DisplayName = 'WAC Court Booker'; DisplayVersion = "$appVer".Trim(); Publisher = 'WAC Court Booker';
+                InstallLocation = $app; UninstallString = "`"$(Join-Path $app 'uninstall.cmd')`""; NoModify = 1; NoRepair = 1 }
+    if ($icon -and (Test-Path $icon)) { $props.DisplayIcon = "$icon" }
+    foreach ($k in $props.Keys) {
+        $type = if ($props[$k] -is [int]) { 'DWord' } else { 'String' }
+        New-ItemProperty -Path $un -Name $k -Value $props[$k] -PropertyType $type -Force | Out-Null
+    }
+    Write-Host "Uninstall: Settings > Apps > WAC Court Booker"
 
     # Desktop shortcut: always on a first install. Updates refresh it if it's there,
     # and don't bring it back if it was deleted. 'Ask' is the old name for Auto.
