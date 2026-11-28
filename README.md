@@ -18,6 +18,17 @@ Windows only for now as I do not have a Mac to test the builds on. [DESIGN.md](D
 
 Run setup.cmd again any time to update the app. Your bookings and logins are kept.
 
+## Uninstall
+
+Open Windows **Settings → Apps → Installed apps**, find **WAC Court Booker** and choose **Uninstall**. Or double-click **uninstall.cmd**, either in the unzipped release folder or in `%LOCALAPPDATA%\WAC Court Booker`. It lists what it will remove and asks you to type YES. It removes:
+
+- the app's scheduled tasks;
+- its saved passwords in Windows Credential Manager;
+- its shortcuts;
+- its folder: the app, its own browser, your bookings, logs and history.
+
+It also puts the wake-timer setting back the way it was before the app changed it. If setup installed Python or PowerShell 7, they're removed too; if they were on the PC already, they stay. Reservations you already have on the club site aren't touched: cancel them in the app first, or on the club site, if you don't want them.
+
 ## Day to day
 
 Open **WAC Court Booker** from the Start menu or your desktop. It opens in its own window with four pages:

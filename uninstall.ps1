@@ -24,6 +24,10 @@ $ErrorActionPreference = 'Continue'
 $app = if ($AppHome) { $AppHome } else { Join-Path $env:LOCALAPPDATA 'WAC Court Booker' }
 $logFile = Join-Path $env:TEMP 'wac-court-booker-uninstall.log'
 $script:problems = 0
+Add-Type -Namespace WacbUninstall -Name Cred -MemberDefinition @'
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredDelete(string target, int type, int flags);
+'@
 
 function Say($m) {
     Write-Host $m
@@ -100,7 +104,13 @@ if (-not $DryRun) {
 }
 
 # 3. Saved passwords (club logins and the email account).
-foreach ($c in $creds) { Act "saved password '$c'" { cmdkey "/delete:$c" | Out-Null; if ($LASTEXITCODE) { throw "cmdkey said $LASTEXITCODE" } } }
+foreach ($c in $creds) {
+    Act "saved password '$c'" {
+        if (-not [WacbUninstall.Cred]::CredDelete($c, 1, 0)) {
+            throw "Windows said $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+        }
+    }
+}
 
 # 4. Shortcuts and registry entries.
 foreach ($l in $links) { Act "shortcut $l" { Remove-Item -LiteralPath $l -Force -ErrorAction Stop } }
@@ -145,6 +155,16 @@ if ($py -eq 'winget') {
     }
 } else {
     Say "  Python: left as it is (it was on this PC before WAC Court Booker, or the install predates this record)."
+}
+if ($rec['py_launcher'] -eq 'yes') {
+    $launchers = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+        ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'Python Launcher' -and $_.PSChildName -match '^\{.+\}$' })
+    foreach ($l in $launchers) {
+        Act 'Python Launcher (installed with Python by setup)' {
+            $p = Start-Process msiexec.exe -ArgumentList '/x', $l.PSChildName, '/passive', '/norestart' -Wait -PassThru
+            if ($p.ExitCode) { throw "the launcher's uninstaller said $($p.ExitCode)" }
+        }
+    }
 }
 if ($rec['pwsh'] -eq 'winget') {
     Act 'PowerShell 7 (installed by setup with winget)' {

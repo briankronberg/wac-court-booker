@@ -126,12 +126,13 @@ try {
     Step "Python"
     $py = Find-Python
     $haveWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+    $hadLauncher = [bool](Get-Command py -ErrorAction SilentlyContinue)
     if (-not $py -and $haveWinget) {
         Write-Host "Python 3.11 or newer isn't installed. Installing Python 3.13 (this takes a minute)..."
         winget install --id Python.Python.3.13 -e --source winget --scope user --silent --accept-source-agreements --accept-package-agreements
         Update-PathFromRegistry
         $py = Find-Python
-        if ($py) { Note-Install 'python' 'winget' }
+        if ($py) { Note-Install 'python' 'winget'; if (-not $hadLauncher) { Note-Install 'py_launcher' 'yes' } }
     }
     if (-not $py) {
         if ($haveWinget) { Write-Host "winget didn't install it; downloading Python from python.org instead..." }
@@ -139,7 +140,7 @@ try {
         $pyVersion = Install-PythonFromPythonOrg
         Update-PathFromRegistry
         $py = Find-Python
-        if ($py) { Note-Install 'python' 'python.org'; Note-Install 'python_version' $pyVersion }
+        if ($py) { Note-Install 'python' 'python.org'; Note-Install 'python_version' $pyVersion; if (-not $hadLauncher) { Note-Install 'py_launcher' 'yes' } }
     }
     if (-not $py) {
         throw "Python couldn't be installed automatically. Install Python 3.13 from python.org (tick 'Add to PATH'), then run setup.cmd again."

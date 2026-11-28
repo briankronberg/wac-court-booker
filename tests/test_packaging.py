@@ -55,3 +55,7 @@ def test_setup_records_what_it_installs_and_ships_the_uninstaller():
     c = cmd.read_text(encoding="utf-8")
     assert "installed-pwsh.txt" in c
     assert (ROOT / "uninstall.ps1").exists() and (ROOT / "uninstall.cmd").exists()
+    assert "Note-Install 'py_launcher' 'yes'" in s
+    un = (ROOT / "uninstall.ps1").read_text(encoding="utf-8")
+    assert "CredDelete" in un and "cmdkey \"/delete" not in un
+    assert "--from-temp" in (ROOT / "uninstall.cmd").read_text(encoding="utf-8")

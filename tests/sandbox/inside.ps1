@@ -293,14 +293,21 @@ try {
         # Two saved passwords, stored by the app's own Python in Credential Manager, and
         # wake timers turned on by the app (its setting before is recorded for the check).
         Run-Native $vpy @('-I', '-c', "import keyring; keyring.set_password('WAC Court Booker','sandbox-user','not-a-real-password'); keyring.set_password('WAC Court Booker email','me@example.com','not-a-real-password')") 'seed-creds.txt' | Out-Null
+        # Wake timers off first, so the app's change and the restore are both real.
+        powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
+        powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
+        powercfg /setactive SCHEME_CURRENT | Out-Null
         $wakeBefore = (powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE | Select-String 'Current AC Power Setting Index').ToString()
         Run-Native $vpy @('-I', '-c', 'from wacbooker import scheduler; print(scheduler.enable_wake_timers())') 'seed-wake.txt' | Out-Null
+        $wakeOn = (powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE | Select-String 'Current AC Power Setting Index').ToString()
+        Rec 'uninstall: wake timers turned on first' ($wakeOn -ne $wakeBefore) "on=$($wakeOn.Trim())"
         Rec 'uninstall: seeded' ((cmdkey /list | Select-String 'WAC Court Booker').Count -ge 2) "creds=$((cmdkey /list | Select-String 'WAC Court Booker').Count)"
 
         $r = Run-Native 'cmd.exe' @('/c', (Join-Path $app 'uninstall.cmd'), '-Yes') 'uninstall.txt'
         Copy-Item (Join-Path $env:TEMP 'wac-court-booker-uninstall.log') $out -ErrorAction SilentlyContinue
 
-        Rec 'uninstall: app folder gone' (-not (Test-Path $app)) "exit=$($r.code)"
+        Rec 'uninstall: no errors from the .cmd' (-not ($r.text -match 'cannot find the path')) "exit=$($r.code), 'cannot find the path' in output=$($r.text -match 'cannot find the path')"
+        Rec 'uninstall: app folder gone' ((-not (Test-Path $app)) -and $r.code -eq 0) "exit=$($r.code)"
         $left = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -like '\WAC Court Booker\*' })
         Rec 'uninstall: tasks gone' ($left.Count -eq 0) "left=$($left.Count)"
         $c = @(cmdkey /list | Select-String 'WAC Court Booker')
