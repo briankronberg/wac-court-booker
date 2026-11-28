@@ -157,13 +157,38 @@ if ($py -eq 'winget') {
     Say "  Python: left as it is (it was on this PC before WAC Court Booker, or the install predates this record)."
 }
 if ($rec['py_launcher'] -eq 'yes') {
-    $launchers = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
-        ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'Python Launcher' -and $_.PSChildName -match '^\{.+\}$' })
-    foreach ($l in $launchers) {
-        Act 'Python Launcher (installed with Python by setup)' {
-            $p = Start-Process msiexec.exe -ArgumentList '/x', $l.PSChildName, '/passive', '/norestart' -Wait -PassThru
+    # 1. Windows Installer's own list (per-user and per-machine products this user can see).
+    $codes = @()
+    try {
+        $inst = New-Object -ComObject WindowsInstaller.Installer
+        $t = $inst.GetType()
+        foreach ($code in $inst.Products) {
+            $name = $t.InvokeMember('ProductInfo', 'GetProperty', $null, $inst, @($code, 'ProductName'))
+            if ($name -like 'Python Launcher*') { $codes += $code }
+        }
+    } catch { Say "  (Windows Installer list not readable: $($_.Exception.Message))" }
+    # 2. The uninstall entries, if Windows Installer didn't list it.
+    if (-not $codes.Count) {
+        $codes = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like 'Python Launcher*' -and $_.PSChildName -match '^\{.+\}$' } |
+            ForEach-Object { $_.PSChildName })
+    }
+    if (-not $codes.Count) { Say "  Python Launcher: no installer entry found" }
+    foreach ($code in ($codes | Select-Object -Unique)) {
+        Act "Python Launcher $code (installed with Python by setup)" {
+            $p = Start-Process msiexec.exe -ArgumentList '/x', $code, '/passive', '/norestart' -Wait -PassThru
             if ($p.ExitCode) { throw "the launcher's uninstaller said $($p.ExitCode)" }
         }
+    }
+    # 3. Setup installed it; if its files are still there (no working uninstall entry), remove them.
+    $launcherDir = Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher'
+    if (Test-Path $launcherDir) {
+        Act "folder $launcherDir" { Remove-Item -LiteralPath $launcherDir -Recurse -Force -ErrorAction Stop }
+    }
+    $pyRoot = Join-Path $env:LOCALAPPDATA 'Programs\Python'
+    if ((Test-Path $pyRoot) -and -not (Get-ChildItem $pyRoot -Force -ErrorAction SilentlyContinue)) {
+        Act "empty folder $pyRoot" { Remove-Item -LiteralPath $pyRoot -Force -ErrorAction Stop }
     }
 }
 if ($rec['pwsh'] -eq 'winget') {
