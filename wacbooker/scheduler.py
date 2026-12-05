@@ -208,21 +208,117 @@ def _register(plans: list[Plan], password: str | None, folder: str, prune: bool)
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+LAUNCH_TASK = "Launch check"
+
+LAUNCH_PS = r"""
+$ErrorActionPreference = 'Stop'
+$in = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$xml = $in.xml.Replace('__USER__', [System.Security.SecurityElement]::Escape($me))
+$ran = $false; $rc = -1; $err = ''
+try {
+  Register-ScheduledTask -TaskPath $in.folder -TaskName $in.name -Xml $xml -User $me -Password $in.password -Force | Out-Null
+  Start-ScheduledTask -TaskPath $in.folder -TaskName $in.name
+  $deadline = (Get-Date).AddSeconds([int]$in.wait)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Path -LiteralPath $in.out) { Start-Sleep -Milliseconds 500; break }
+    Start-Sleep -Milliseconds 500
+  }
+  $i = Get-ScheduledTaskInfo -TaskPath $in.folder -TaskName $in.name
+  $ran = [bool]($i.LastRunTime -and $i.LastRunTime.Year -gt 2000)
+  $rc = $i.LastTaskResult
+} catch { $err = $_.Exception.Message }
+finally { Unregister-ScheduledTask -TaskPath $in.folder -TaskName $in.name -Confirm:$false -ErrorAction SilentlyContinue }
+@{ ran = $ran; result = $rc; error = $err } | ConvertTo-Json -Compress
+"""
+
+
+def launch_out() -> Path:
+    return paths.home() / "launch-check.json"
+
+
+def _launch_xml(out: Path) -> str:
+    """A run-on-demand "Password" task that runs `selftest --out <out>`."""
+    args = (["-m", "wacbooker"] + (["--home", os.environ["WACB_HOME"]] if os.environ.get("WACB_HOME") else [])
+            + ["selftest", "--out", str(out)])
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Author>{APP_NAME}</Author><Description>{APP_NAME}: checks that Windows can start a booking while you're signed out. Removed straight away.</Description></RegistrationInfo>
+  <Principals><Principal id="Author"><UserId>__USER__</UserId><LogonType>Password</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{escape(python_for_tasks())}</Command><Arguments>{escape(subprocess.list2cmdline(args))}</Arguments><WorkingDirectory>{escape(str(paths.home()))}</WorkingDirectory></Exec></Actions>
+</Task>
+"""
+
+
+def launch_check(password: str, out: Path | None = None, wait: int = 60) -> tuple[bool, str]:
+    """Start a throwaway signed-out task that runs `selftest`, and confirm it really ran
+    and could read the saved club passwords. Registering a "Password" task succeeds even
+    on PCs where Windows then refuses to start it (Credential Guard with a Microsoft
+    account, or no "log on as a batch job" right): the task just stays at 0x41303, "has
+    not yet run". Returns (ok, reason)."""
+    out = Path(out or launch_out())
+    try:
+        out.unlink(missing_ok=True)
+    except OSError:
+        pass
+    payload = json.dumps({"folder": TEST_FOLDER, "name": LAUNCH_TASK, "xml": _launch_xml(out),
+                          "password": password, "out": str(out), "wait": wait})
+    try:
+        r = run_ps(LAUNCH_PS, stdin=payload, timeout=wait + 60)
+        info = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except Exception as e:  # noqa: BLE001
+        return False, f"the test task couldn't be checked ({type(e).__name__}: {str(e)[:120]})"
+    rc = info.get("result")
+    rc_s = f"0x{int(rc) & 0xFFFFFFFF:X}" if isinstance(rc, int) and rc >= 0 else "no result"
+    if info.get("error"):
+        return False, f"the test task couldn't start: {str(info['error'])[:160]}"
+    if not out.exists():
+        return False, (f"Windows didn't start the test task ({rc_s}); this PC doesn't let tasks "
+                       "sign in with a stored password")
+    try:
+        rep = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rep = {}
+    finally:
+        try:
+            out.unlink(missing_ok=True)
+        except OSError:
+            pass
+    reach = rep.get("passwords_reachable") or {}
+    if reach and not all(reach.values()):
+        return False, "the test task ran but couldn't read the saved club passwords in Credential Manager"
+    return True, "a test task started while signed out and read the saved passwords"
+
+
 def sync(cfg: Config, windows_password: str | None = None, folder: str = FOLDER,
          now: datetime | None = None) -> SyncResult:
-    """Make the tasks in `folder` match the config exactly."""
+    """Make the tasks in `folder` match the config exactly. Signed-out ("Password") tasks
+    are kept only once a real test task has started that way (see launch_check)."""
     signed_out = cfg.run_signed_out and bool(windows_password)
     logon = "Password" if signed_out else "InteractiveToken"
     plans = plan(cfg, logon, now)
     res = _register(plans, windows_password if signed_out else None, folder, prune=True)
     errors = [f"{x['name']}: {x.get('error', '')}" for x in res["results"] if not x.get("ok")]
     note = ""
+    if signed_out and not errors:
+        launched, why = launch_check(windows_password)
+        if not launched:
+            errors = [f"launch check: {why}"]
     if signed_out and errors:
-        # Typical on work PCs: storing passwords for tasks is blocked by policy,
-        # or the password was wrong. Fall back to "signed in, screen can be locked".
-        note = ("Windows wouldn't save these tasks to run while signed out "
-                f"({errors[0].split(': ', 1)[-1][:160]}). They'll run while you're signed in "
-                "(the screen can be locked).")
+        # Typical on work PCs: storing passwords for tasks is blocked by policy, the
+        # password was wrong, or Windows saves the task but won't start it.
+        # Fall back to "signed in, screen can be locked".
+        note = ("Windows won't run these tasks while you're signed out "
+                f"({errors[0].split(': ', 1)[-1][:200]}). They'll run while you're signed in "
+                "(the screen can be locked), so leave the PC on and signed in.")
         plans = plan(cfg, "InteractiveToken", now)
         res = _register(plans, None, folder, prune=True)
         logon = "InteractiveToken"

@@ -50,14 +50,15 @@ def test_return_code_passes_through(tmp_path, monkeypatch):
     assert sent[0][0] == "Not booked"
 
 
-def test_guard_run_emails_only_when_unsure(tmp_path, monkeypatch):
+def test_guard_run_emails_unless_the_guard_is_booked(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     sent = setup(monkeypatch, [("Guard slot booked", "Guard slot booked: Ct 5")])
     runner.run_and_report("b", "blocker")
     assert sent == []  # the booking's own run reports the guard slot
+    # The owner wants to hear before the main window when the courts aren't free.
     sent = setup(monkeypatch, [("Not booked", "No guard slot: no court is free")])
     runner.run_and_report("b", "blocker")
-    assert sent == []
+    assert len(sent) == 1
     sent = setup(monkeypatch, [("Check your bookings", "Guard slot: the club site didn't answer")])
     runner.run_and_report("b", "blocker")
     assert len(sent) == 1

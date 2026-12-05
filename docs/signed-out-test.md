@@ -16,6 +16,7 @@ Signing out is different from locking the screen. With the setting off, bookings
 
 - The PC must stay on, or asleep with wake timers on. It must not be shut down.
 - Work PCs sometimes block saving a password with a task. If so, the app says it can't and keeps tasks running "while you're signed in". Part 1 shows this early.
+- Some PCs save the task but never start it. This happens with Windows 11 Credential Guard and a Microsoft-account sign-in, and it's what happened on the author's PC on the first production run. The task stays at "has not yet run" (0x41303) and writes nothing to the log. Since 0.7.1, turning on signed-out runs starts a quick test task first. If Windows won't run it, the app keeps your bookings running while you're signed in and says why.
 - Note the time on the PC's clock. All times below are on that clock.
 
 ## Part 1: a signed-out check that books nothing
