@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- **Fix: bookings set to run while you're signed out could silently never run.** On some PCs, Windows saves a signed-out task but then won't start it. This happens on Windows 11 with Credential Guard and a Microsoft account, and under some work policies. Nothing happened at booking time and nothing was reported. When you choose signed-out runs, the app now starts a quick test task that way first. If Windows won't run it, your bookings are set to run while you're signed in instead (the screen can be locked), and the app tells you why.
+- The guard-slot (blocker) run now emails you when it can't book a guard slot, for example when no court is free before your booking. You hear about it before the main window.
+
 ## 0.7.0
 
 - **Uninstall.** WAC Court Booker now appears in Windows **Settings → Apps**, where **Uninstall** removes:

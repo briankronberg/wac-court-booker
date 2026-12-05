@@ -97,7 +97,7 @@ def main_part_court(name: str, day, login: str, own: str) -> int | None:
 def run_and_report(name: str, part: str = "main") -> int:
     """What the scheduled task runs: the booking run, then (when email is set up) one
     plain email with what its notifications said, and the engine's timing lines under a
-    details divider. A guard-slot run emails only when its outcome is unknown: otherwise
+    details divider. A guard-slot run emails unless its guard slot was booked: then
     the booking's own run says what happened to the guard slot."""
     seen: list[tuple[str, str]] = []
     lines: list[str] = []
@@ -119,7 +119,9 @@ def run_and_report(name: str, part: str = "main") -> int:
     finally:
         notify.toast = real
         lg.removeHandler(grab)
-    if not seen or (part == "blocker" and all(t != "Check your bookings" for t, _ in seen)):
+    # A booked guard slot is reported by the booking's own run; anything else from the
+    # guard run (no court free, an error) is worth an email before the main window.
+    if not seen or (part == "blocker" and all(t == "Guard slot booked" for t, _ in seen)):
         return rc
     _, cfg = config.load()
     if not cfg.ok or not mail.configured(cfg):
