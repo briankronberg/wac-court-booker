@@ -14,7 +14,7 @@ from typing import Callable
 
 from . import clock, clubtime, config, creds, mail, notify, paths, results
 from .config import Booking, Config, Login
-from .engine import CONFIRMED, NOT_READY, UNKNOWN, Engine, RealClock, SiteError, Slot, day_conflict
+from .engine import CONFIRMED, NOT_READY, UNKNOWN, Engine, RealClock, SiteError, Timing, Slot, day_conflict
 from . import site as site_mod
 from .site import ClubSite
 
@@ -495,7 +495,17 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
             return RunResult("not_booked", f"No guard slot: {e}.")
         res = None
         try:
-            await site.login()
+            # a sign-in page that is slow to show must not cost a login its guard slot
+            # (12/6 real test: one of two logins lost it to a single failed sign-in)
+            for n in range(1, Timing().login_tries + 1):
+                try:
+                    await site.login()
+                    break
+                except SiteError as e:
+                    log(f"{m.login}: sign-in try {n} failed: {e}")
+                    if e.kind == "login" or n == Timing().login_tries:
+                        raise
+                    await asyncio.sleep(5 * n)
             try:
                 rows = [r for r in await site.reservations(date_s, date_s, False)
                         if clubtime.same_day(r.get("date") or "", date_s)]
