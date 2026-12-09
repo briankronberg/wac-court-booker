@@ -77,6 +77,20 @@ async def start_site(cfg: Config, login: Login, log: Callable[[str], None]) -> C
         return site
 
 
+async def sign_in(site: ClubSite, log: Callable[[str], None], tries: int = 3) -> str:
+    """Sign in the way the booking engine does. If a page comes up wrong, try again
+    5 s and then 10 s later. A wrong password isn't tried again."""
+    for n in range(1, tries + 1):
+        try:
+            return await site.login()
+        except SiteError as e:
+            if e.kind == "login" or n == tries:
+                raise
+            log(f"sign-in try {n} failed: {e}")
+            await asyncio.sleep(5 * n)
+    raise AssertionError("unreachable")
+
+
 # ---------------------------------------------------------------- scheduled run
 
 def span(start: int, length: int) -> str:
@@ -495,7 +509,7 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
             return RunResult("not_booked", f"No guard slot: {e}.")
         res = None
         try:
-            await site.login()
+            await sign_in(site, log)
             try:
                 rows = [r for r in await site.reservations(date_s, date_s, False)
                         if clubtime.same_day(r.get("date") or "", date_s)]
@@ -593,7 +607,7 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
         site = None
         try:
             site = await start_site(cfg, lg, log)
-            await site.login()
+            await sign_in(site, log)
             await site.cancel(g)
         except SiteError as e:
             log(f"backstop couldn't cancel the guard slot: {e}")

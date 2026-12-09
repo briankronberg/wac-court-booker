@@ -1,4 +1,4 @@
 """WAC Court Booker: books WAC Hartland tennis courts when each booking window opens."""
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"
 APP_NAME = "WAC Court Booker"
