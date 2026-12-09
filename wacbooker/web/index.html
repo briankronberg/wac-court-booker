@@ -1001,18 +1001,35 @@ async function cancelReservation(r) {
 }
 
 // ------------------------------------------------------------------ results
+let RES_ALL = false;
 async function renderResults(el) {
   el.innerHTML = `<div class="page-head"><h2>What happened</h2></div><div class="card"><p><span class="spin"></span>Loading…</p></div>`;
-  const r = await api("/api/results");
+  const r = await api("/api/results" + (RES_ALL ? "?all=1" : ""));
   if (view !== "results" || form) return;
   const icon = (x) => x.status === "booked" ? ["good", "✓"] : x.status === "cancelled" ? ["plain", "↺"] : x.status === "skipped" ? ["plain", "↷"]
     : x.status === "unsure" ? ["meh", "?"] : ["bad", "✕"];
   const rows = r.results.map((x) => { const [c, s] = icon(x); return `<div class="result"><div class="ico ${c}" aria-hidden="true">${s}</div>
     <div><div><b>${esc(x.kind === "test" ? "Test booking" : x.booking)}</b> <span class="muted small">· ${esc(x.when)}</span></div><div>${esc(x.message)}</div></div></div>`; }).join("");
+  const empty = r.cleared && !RES_ALL ? `<p class="muted">Cleared. New runs show here.</p>`
+    : `<p class="muted">Nothing has run yet. Your first booking shows here after its booking time.</p>`;
+  let foot = "";
+  if (RES_ALL && r.cleared) foot = `<p class="muted small" style="margin-top:10px">Showing cleared runs too. <a href="#" id="res-hide">Hide them</a> · <a href="#" id="res-restore">Keep showing them</a></p>`;
+  else if (r.hidden) foot = `<p class="muted small" style="margin-top:10px">${r.hidden} earlier ${r.hidden === 1 ? "run is" : "runs are"} cleared. <a href="#" id="res-show">Show them</a></p>`;
   el.innerHTML = `<div class="page-head"><div><h2>What happened</h2><p class="muted" style="margin:4px 0 0">Every booking run, newest first. You also get a notification on this PC each time.</p></div>
-    <button class="btn" id="open-log" type="button">Open the full log</button></div>
-    <div class="card">${rows || `<p class="muted">Nothing has run yet. Your first booking shows here after its booking time.</p>`}</div>`;
+    <div class="row"><button class="btn" id="res-clear" type="button"${r.results.length ? "" : " disabled"}>Clear</button>
+    <button class="btn" id="open-log" type="button">Open the full log</button></div></div>
+    <div class="card">${rows || empty}${foot}</div>`;
   $("#open-log").onclick = async () => { const x = await api("/api/open-log", {}); if (!x.ok) toast((x.errors || []).join(" "), true); };
+  $("#res-clear").onclick = async () => {
+    if (!(await confirmBox("Clear this list?", "Runs so far are hidden from this page. Nothing changes on the club site, and the full log keeps everything.", "Clear"))) return;
+    const x = await api("/api/results/clear", {});
+    if (!x.ok) return toast((x.errors || []).join(" "), true);
+    RES_ALL = false; renderResults(el);
+  };
+  const link = (id, fn) => { const a = $("#" + id); if (a) a.onclick = (e) => { e.preventDefault(); fn(); }; };
+  link("res-show", () => { RES_ALL = true; renderResults(el); });
+  link("res-hide", () => { RES_ALL = false; renderResults(el); });
+  link("res-restore", async () => { const x = await api("/api/results/clear", { restore: true }); if (!x.ok) return toast((x.errors || []).join(" "), true); RES_ALL = false; renderResults(el); });
 }
 
 // ------------------------------------------------------------------ settings
