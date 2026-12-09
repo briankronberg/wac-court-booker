@@ -284,6 +284,21 @@ def parse_report(rows: list[dict]) -> list[dict]:
     return sorted(out, key=lambda x: (datetime.strptime(x["date"], "%m/%d/%Y"), x["start"]))
 
 
+def detail_host(text: str) -> str:
+    """Who hosts a reservation: the first name in the participants table on its detail
+    page (the table under "Member  Series Sales Available ...  Member/Guest  Action").
+    Returns "" if the table isn't there."""
+    lines = text.replace("\xa0", " ").split("\n")
+    for i, line in enumerate(lines):
+        if line.strip().startswith("Member") and "Member/Guest" in line:
+            for nxt in lines[i + 1:]:
+                name = " ".join(nxt.split("\t")[0].split())
+                if name:
+                    return "" if name.startswith("*") else name
+            break
+    return ""
+
+
 WELCOME_RE = re.compile(r"Welcome,\s*(.+?)\s*\(\s*([A-Za-z0-9-]+)\s*\)")
 
 
@@ -1020,6 +1035,14 @@ class ClubSite:
         await asyncio.sleep(0.3)
         return parse_report(await self.js(JS_REPORT_TABLE) or [])
 
+    async def reservation_host(self, guid: str) -> str:
+        """The name of whoever hosts a reservation, from its detail page (read-only).
+        Only the host can cancel a reservation, so this tells the app which login to use."""
+        if not re.fullmatch(r"[0-9a-f-]{36}", guid or ""):
+            raise SiteError("that reservation id doesn't look right")
+        await self.goto(DETAIL_URL.format(guid=guid), timeout=90)
+        return detail_host(await self.body(4000))
+
     async def cancel_reservation(self, guid: str, expect: dict) -> str:
         """Cancel one reservation by its id, after checking its detail page shows the
         expected date and time. Returns "" once the club confirms it (kept as a string
@@ -1032,6 +1055,9 @@ class ClubSite:
         if when.replace(" ", "") not in body.replace(" ", ""):
             raise SiteError("the reservation's page doesn't match it any more; refresh the list")
         if not await self.wait_for("!!document.querySelector('#ctl00_pageContentHolder_btnCancelSchedule')", 30, 0.5):
+            host = detail_host(await self.body(4000))
+            if host and host != self.member_name:
+                raise SiteError(f"only {host}, who booked it, can cancel it")
             raise SiteError("the reservation has no Cancel button")
         await self.js("() => { document.querySelector('#ctl00_pageContentHolder_btnCancelSchedule').click(); return 1; }")
         await asyncio.sleep(1.5)

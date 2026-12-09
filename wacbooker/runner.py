@@ -812,6 +812,7 @@ def load_family(nickname: str) -> list[str] | None:
 
 def keep_family(login: Login, site) -> None:
     """Save the family members a site session saw on a participants page, if any."""
+    keep_member(login, site)
     fam = getattr(site, "family", None)
     if fam is not None:
         try:
@@ -1141,9 +1142,48 @@ async def reservations_on(site: ClubSite, frm, to, family: bool, say: Say) -> di
     mine = {r["guid"] for r in rows}
     if family:  # the report doesn't say whose; the ones not in your own list are family members'
         rows = await site.reservations(a, z, True)
+    # Only the host can cancel a reservation. Your own list also has the ones a family
+    # member booked with you as a player, so every reservation's host is read from its page.
+    hosts = {}
+    if rows:
+        say("Reading who booked each reservation…")
+    for r in rows:
+        try:
+            hosts[r["guid"]] = await site.reservation_host(r["guid"])
+        except SiteError:
+            hosts[r["guid"]] = ""
     now = clubtime.now_central()
     return {"from": frm.isoformat(), "to": to.isoformat(), "family": family,
-            "items": [{**reservation_view(r, now), "mine": r["guid"] in mine} for r in rows], "read_at": read_at(now)}
+            "viewer": getattr(site, "member_name", "") or "",
+            "items": [{**reservation_view(r, now), "mine": r["guid"] in mine, "host": hosts.get(r["guid"], "")}
+                      for r in rows], "read_at": read_at(now)}
+
+
+def keep_member(login: Login, site) -> None:
+    """Remember the member name a login signs in as, so a reservation's host can be
+    matched to the login that has to cancel it."""
+    name = getattr(site, "member_name", "") or ""
+    if not name or (load_buddies().get(login.nickname) or {}).get("member") == name:
+        return
+    try:
+        data = load_buddies()
+        data.setdefault(login.nickname, {})["member"] = name
+        paths.ensure()
+        paths.buddies_file().write_text(json.dumps(data, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def login_for_host(cfg: Config, host: str) -> str | None:
+    """The nickname of the saved login that signs in as `host`, or None."""
+    if not host:
+        return None
+    saved = load_buddies()
+    key = " ".join(host.split()).casefold()
+    for lg in cfg.logins:
+        if " ".join(((saved.get(lg.nickname) or {}).get("member") or "").split()).casefold() == key:
+            return lg.nickname
+    return None
 
 
 async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:

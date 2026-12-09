@@ -44,8 +44,14 @@ def test_reservation_view_flags_the_fee():
 
 
 class FakeSite:
+    member_name = "Pat Lee"
+
     def __init__(self):
         self.cancelled = []
+
+    async def reservation_host(self, guid):
+        # G2 is in the login's own list but a family member booked it, with them as a player
+        return "Pat Lee" if guid == G1 else "Sam Lee"
 
     async def reservations(self, frm, to, family=False):
         rows = S.parse_report(ROWS)
@@ -59,9 +65,11 @@ class FakeSite:
 class FakeLive:
     def __init__(self):
         self.site = FakeSite()
+        self.used = []
 
     def run(self, cfg, login, fn, say, timeout=600, retry=True):
         self.retry = retry
+        self.used.append(login.nickname)
         return asyncio.run(fn(self.site))
 
     def close(self):
@@ -78,6 +86,8 @@ def test_list_and_cancel_jobs(srv, monkeypatch, tmp_path):
     _, r = call(srv, "/api/job", {"kind": "reservations", "from": "2026-11-26", "to": "2026-12-25", "family": True})
     j = wait_job(srv, r["job"]["id"])
     assert j["ok"] and [x["mine"] for x in j["data"]["items"]] == [True, True, False]
+    assert [x["host"] for x in j["data"]["items"]] == ["Sam Lee", "Pat Lee", "Sam Lee"]
+    assert j["data"]["items"][1]["host_login"] == "me" and j["data"]["items"][0]["host_login"] is None
 
     item = j["data"]["items"][1]
     _, r = call(srv, "/api/job", {"kind": "cancel", "reservation": item})
@@ -120,3 +130,68 @@ def test_report_has_does_not_match_a_longer_date():
     rows = ["2 Singles Wisconsin Athletic Club, LLC 11/5/2027; 1:30 PM to 2:30 PM Tennis court 5"]
     assert not report_has(rows, Slot("01/05/2027", 13 * 60 + 30, 60, 5))
     assert report_has(rows, Slot("11/05/2027", 13 * 60 + 30, 60, 5))
+
+
+DETAIL = "\n".join([
+    "Welcome, Pat Lee (M1)", "Current Schedule Details", "Schedule:\t2 Singles > 2 Singles",
+    "Date:\t12/12/2026;7:00 AM to 8:30 AM", "Resource:\tTennis court 6", "",
+    "Member\tSeries Sales Available\tAdjusted Series Sales Available*\tCredit Card Guarantee\tMember/Guest\tAction",
+    "Sam Lee\t0\t0\t\tMember\t", "Pat\xa0Lee\t0\t0\t\tMember\t", "",
+    "*This total includes sessions ..."])
+
+
+def test_detail_host_is_the_first_participant():
+    assert S.detail_host(DETAIL) == "Sam Lee"
+    assert S.detail_host("no table here") == ""
+
+
+def test_login_for_host_uses_saved_member_names(tmp_path, monkeypatch):
+    from wacbooker import config
+    monkeypatch.setenv("WACB_HOME", str(tmp_path))
+    cfg = config.Config(logins=[config.Login("me", "plee"), config.Login("wife", "slee")])
+
+    class Site:
+        member_name = "Sam  Lee"
+    runner.keep_member(cfg.login("wife"), Site())
+    assert runner.login_for_host(cfg, "sam lee") == "wife"
+    assert runner.login_for_host(cfg, "Kim Park") is None
+    assert runner.login_for_host(cfg, "") is None
+
+
+def test_family_reservation_is_cancelled_with_the_hosts_login(srv, monkeypatch, tmp_path):
+    add_login(srv)
+    st, r = call(srv, "/api/login", {"username": "slee", "password": "pw-not-real"})
+    assert r["ok"], r
+    from test_availability import REAL_JOB_WORK
+    monkeypatch.setattr(web.WebApp, "_job_work", REAL_JOB_WORK)
+    monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
+    srv.app._live = live = FakeLive()
+    _, cfgr = call(srv, "/api/state")
+    nicks = [l["nickname"] for l in cfgr["logins"]]
+    wife = next(n for n in nicks if n != "me")
+    from wacbooker import config as C
+    _, cfg = C.load()
+
+    class Site:
+        member_name = "Sam Lee"
+    runner.keep_member(cfg.login(wife), Site())
+
+    _, r = call(srv, "/api/job", {"kind": "reservations", "login": "me", "from": "2026-11-26",
+                                  "to": "2026-12-25", "family": True})
+    j = wait_job(srv, r["job"]["id"])
+    fam = j["data"]["items"][2]
+    assert fam["host"] == "Sam Lee" and fam["host_login"] == wife
+    live.used.clear()
+    _, r = call(srv, "/api/job", {"kind": "cancel", "login": "me", "reservation": fam, "confirmed": True})
+    j = wait_job(srv, r["job"]["id"])
+    assert j["ok"] and live.used == [wife]  # cancelled signed in as the host, not the login viewing
+
+
+def test_family_reservation_without_the_hosts_login_is_refused(srv, monkeypatch):
+    add_login(srv)
+    from test_availability import REAL_JOB_WORK
+    monkeypatch.setattr(web.WebApp, "_job_work", REAL_JOB_WORK)
+    item = {"guid": G3, "date": "12/02/2026", "start": 1080, "end": 1140, "court": 10, "mine": False,
+            "host": "Kim Park", "host_login": None}
+    _, r = call(srv, "/api/job", {"kind": "cancel", "reservation": item, "confirmed": True})
+    assert not r["ok"] and "Only Kim Park can cancel" in r["errors"][0]

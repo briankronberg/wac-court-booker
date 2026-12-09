@@ -640,7 +640,16 @@ class WebApp:
             if (to - frm).days > 366:
                 raise UserError("Choose at most a year at a time.")
             family = bool(body.get("family"))
-            return self._live_work(job, cfg, login, lambda site: runner.reservations_on(site, frm, to, family, say))
+            listed = self._live_work(job, cfg, login, lambda site: runner.reservations_on(site, frm, to, family, say))
+
+            def work():
+                if not listed():
+                    return False
+                if job.data.get("viewer"):
+                    runner.keep_member(login, type("Signed", (), {"member_name": job.data["viewer"]})())
+                self._host_logins(cfg, login, job.data["items"], say)
+                return True
+            return work
         if kind == "cancel":
             r = body.get("reservation") or {}
             try:
@@ -651,6 +660,17 @@ class WebApp:
                 raise UserError("That reservation isn't there any more. Refresh the list.")
             if not body.get("confirmed"):
                 raise UserError("Confirm the cancellation first.")
+            # Only the reservation's host can cancel it: use the login that booked it.
+            host_nick = (body.get("reservation") or {}).get("host_login")
+            if host_nick:
+                host = cfg.login(str(host_nick))
+                if host is None:
+                    raise UserError("That login isn't in the app any more. Refresh the list.")
+                login = host
+            elif (body.get("reservation") or {}).get("host") or (body.get("reservation") or {}).get("mine") is False:
+                who = str((body.get("reservation") or {}).get("host") or "the family member who booked it")[:60]
+                raise UserError(f"Only {who} can cancel this one. Add their login to the app, "
+                                "or cancel it on the club site signed in as them.")
             return self._live_work(job, cfg, login, lambda site: runner.cancel_on(site, r, say), retry=False)
         if kind in ("court-check", "calendar"):
             try:
@@ -671,6 +691,29 @@ class WebApp:
             return self._live_work(job, cfg, login, lambda site: runner.court_check_on(
                 site, day, start, lengths, courts, say, machine))
         raise UserError("Unknown check.")
+
+    def _host_logins(self, cfg: config.Config, login: Login, items: list, say) -> None:
+        """Tag each reservation with the saved login that booked it (`host_login`), the
+        one that can cancel it. A saved login whose member name isn't known yet is
+        signed in once to learn it."""
+        own = login.nickname
+        for it in items:
+            # A host that couldn't be read: the login viewing is the best guess for its own list.
+            it["host_login"] = (runner.login_for_host(cfg, it.get("host", "")) if it.get("host")
+                                else own if it.get("mine") else None)
+        if not any(not it["host_login"] and it.get("host") for it in items):
+            return
+        saved = runner.load_buddies()
+        for lg in cfg.logins:
+            if lg.nickname == own or (saved.get(lg.nickname) or {}).get("member"):
+                continue
+            try:  # signing in saves the member name (Live keeps it)
+                self.live.run(cfg, lg, lambda site: asyncio.sleep(0), say)
+            except SiteError:
+                continue
+        for it in items:
+            if not it["host_login"]:
+                it["host_login"] = runner.login_for_host(cfg, it.get("host", ""))
 
     def _live_work(self, job: Job, cfg: config.Config, login: Login, fn, retry: bool = True) -> Callable:
         """A job through the warm club session; its result goes to job.data."""
