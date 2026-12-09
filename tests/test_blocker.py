@@ -504,3 +504,27 @@ def test_backstop_leaves_a_guard_the_booking_kept(tmp_path, monkeypatch):
     site3, _ = _run_setup(monkeypatch, W_main, backstop=True, open_courts={60: [5, 4, 3], 30: [5, 4, 3]})
     asyncio.run(runner._guard_backstop(cfg, b, occ, lambda m: None))
     assert site3.cancelled == []
+
+
+def test_guard_run_tries_the_sign_in_again(tmp_path, monkeypatch):
+    # 12/6 real-window test: one login's sign-in page came up without its form once, and
+    # the guard run gave up on that login while the booking runs retry. It must retry too.
+    _guard_booking(monkeypatch, tmp_path)
+    day = date(2026, 12, 18)
+    W = clubtime.window_open(clubtime.slot_start(day, 17 * 60))
+    site, toasts = _run_setup(monkeypatch, W, open_courts={60: [5, 4, 3], 30: [5, 4, 3]}, login_fails=1)
+    monkeypatch.setattr(clubtime, "now_central", lambda: W - timedelta(minutes=75))
+    assert runner.run_booking("b", "blocker") == 0
+    assert [(s.start, s.length, s.court) for s in site.booked] == [(17 * 60, 60, 5)]
+    assert toasts[-1][0] == "Guard slot booked"
+
+
+def test_guard_run_does_not_retry_a_wrong_password(tmp_path, monkeypatch):
+    _guard_booking(monkeypatch, tmp_path)
+    day = date(2026, 12, 18)
+    W = clubtime.window_open(clubtime.slot_start(day, 17 * 60))
+    site, toasts = _run_setup(monkeypatch, W, open_courts={60: [5, 4, 3], 30: [5, 4, 3]}, bad_password=True)
+    monkeypatch.setattr(clubtime, "now_central", lambda: W - timedelta(minutes=75))
+    assert runner.run_booking("b", "blocker") == 1
+    assert site.calls.count("login") == 1
+    assert site.booked == []

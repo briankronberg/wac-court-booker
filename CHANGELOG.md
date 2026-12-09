@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- **Fix: a guard slot (blocker) could be lost because one sign-in didn't work.** If the club's sign-in page came up wrong once, the guard run gave up on that login. Bookings already retried in this case. The guard run, and its check that cancels a leftover guard slot, now try again 5 and then 10 seconds later, the same way bookings do. A wrong password still isn't retried.
+
 ## 0.7.1
 
 - **Fix: bookings set to run while you're signed out could silently never run.** On some PCs, Windows saves a signed-out task but then won't start it. This happens on Windows 11 with Credential Guard and a Microsoft account, and under some work policies. Nothing happened at booking time and nothing was reported. When you choose signed-out runs, the app now starts a quick test task that way first. If Windows won't run it, your bookings are set to run while you're signed in instead (the screen can be locked), and the app tells you why.
