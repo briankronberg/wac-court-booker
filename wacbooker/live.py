@@ -71,6 +71,7 @@ class Live:
         except BaseException:
             await site.close()
             raise
+        runner.keep_member(login, site)
         self.sessions[login.username] = (site, cfg.browser, time.monotonic())
         return site
 

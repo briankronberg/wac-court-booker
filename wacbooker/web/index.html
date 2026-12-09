@@ -904,7 +904,7 @@ function familyJob(login) {
 // ------------------------------------------------------------------ my reservations
 // What's booked on the club site for a date range (default: today and the next 29 days),
 // with Cancel. Read through the app's warm club session, so it takes a few seconds.
-const RES = { preset: "next30", from: null, to: null, family: false, login: null, data: null, loading: false, error: "" };
+const RES = { preset: "next30", from: null, to: null, family: true, login: null, data: null, loading: false, error: "" };
 function resRange(p) {
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return isoDay(x); };
   const now = new Date();
@@ -964,9 +964,11 @@ function renderReservations(el) {
         lastDay = r.day;
         h += `<h3 class="res-day">${esc(new Date(r.day + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }))}</h3>`;
       }
-      const tags = [r.mine === false ? `<span class="tag">FAMILY</span>` : "", r.fee && !r.started ? `<span class="tag warn">LESS THAN 24 H</span>` : "", r.started ? `<span class="tag">STARTED</span>` : ""].join("");
+      const by = RES.data.family && r.host ? `<span class="tag">${esc(r.host.toUpperCase())}</span>` : (r.mine === false ? `<span class="tag">FAMILY</span>` : "");
+      const canCancel = !r.started && (r.host_login || (!r.host && r.mine !== false));
+      const tags = [by, r.fee && !r.started ? `<span class="tag warn">LESS THAN 24 H</span>` : "", r.started ? `<span class="tag">STARTED</span>` : ""].join("");
       h += `<div class="res-row"><div><b>${esc(r.span)}</b> ${tags}<br><span class="muted">${esc(r.what)}${r.court ? `, court ${r.court}` : ""}</span></div>
-        ${r.started ? "" : `<button class="btn danger" data-cancel="${i}" type="button">Cancel</button>`}</div>`;
+        ${canCancel ? `<button class="btn danger" data-cancel="${i}" type="button">Cancel</button>` : r.started ? "" : `<span class="small muted" style="max-width:220px;text-align:right">Only ${esc(r.host || "the family member who booked it")} can cancel this. Add their login in Settings to cancel it here.</span>`}</div>`;
     }
     h += `<p class="muted small" style="margin-top:14px">Read from the club site at ${esc(RES.data.read_at)}.</p>`;
   }
@@ -989,7 +991,7 @@ function mdOf(iso) { const d = new Date(iso + "T12:00:00"); return `${d.getMonth
 async function cancelReservation(r) {
   const when = `${new Date(r.day + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}, ${r.span}`;
   let text = `${when}: ${r.what}${r.court ? ` on court ${r.court}` : ""}. The court goes back to the club for anyone to book.`;
-  if (r.mine === false) text += " This is a family member's reservation.";
+  if (r.host_login && r.host_login !== RES.login) text += ` ${r.host || "A family member"} booked it, so the app cancels it signed in as their login (${r.host_login}).`;
   if (r.fee) text += " It starts in less than 24 hours, so the club charges its late-cancel fee.";
   text += " This can't be undone.";
   if (!(await confirmBox("Cancel this reservation?", text, r.fee ? "Cancel it and pay the fee" : "Cancel reservation", true, "Keep it"))) return;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3
+
+- **My reservations shows who booked each reservation.** It shows the person's name instead of "FAMILY", and **Include family members** is now on by default.
+- **Cancel works for reservations a family member booked.** The club lets only the person who booked a reservation cancel it, even if you're one of the players. The app now finds out who booked each one. If that person's login is in the app, Cancel signs in as them. If it isn't, the app says who has to cancel it instead of offering a Cancel that the club would refuse.
+
 ## 0.7.2
 
 - **Fix: a guard slot (blocker) could be lost because one sign-in didn't work.** If the club's sign-in page came up wrong once, the guard run gave up on that login. Bookings already retried in this case. The guard run, and its check that cancels a leftover guard slot, now try again 5 and then 10 seconds later, the same way bookings do. A wrong password still isn't retried.
