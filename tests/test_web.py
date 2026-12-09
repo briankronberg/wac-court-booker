@@ -403,3 +403,34 @@ def test_send_test_email_reports_the_outcome(monkeypatch):
     monkeypatch.setattr(mail, "send", lambda *a, **k: (False, "no saved email password for me@example.com"))
     assert web.send_test_email(config.Config(email_to="me@example.com"), lines.append) is False
     assert "no saved email password" in lines[-1]
+
+
+def test_clear_hides_runs_from_what_happened_but_keeps_the_history(srv):
+    from wacbooker import paths, results
+    results.record("run", "Sat 7:00", "booked", "Ct 5")
+    _, r = call(srv, "/api/results")
+    assert [x["message"] for x in r["results"]] == ["Ct 5"] and r["hidden"] == 0 and not r["cleared"]
+    _, ok = call(srv, "/api/results/clear", {})
+    assert ok["ok"]
+    _, r = call(srv, "/api/results")
+    assert r["results"] == [] and r["hidden"] == 1 and r["cleared"]
+    # The history file itself is untouched (later runs read it).
+    assert "Ct 5" in paths.results_file().read_text(encoding="utf-8")
+    _, r = call(srv, "/api/results?all=1")
+    assert [x["message"] for x in r["results"]] == ["Ct 5"]
+    _, ok = call(srv, "/api/results/clear", {"restore": True})
+    _, r = call(srv, "/api/results")
+    assert [x["message"] for x in r["results"]] == ["Ct 5"] and not r["cleared"]
+
+
+def test_runs_after_a_clear_still_show(tmp_path, monkeypatch):
+    monkeypatch.setenv("WACB_HOME", str(tmp_path))
+    from wacbooker import results
+    results.record("run", "Sat 7:00", "booked", "old")
+    results.clear_view("2000-01-01T00:00:00+00:00")  # before every run: nothing hidden
+    assert [x["message"] for x in results.shown()[0]] == ["old"]
+    results.clear_view()
+    import time; time.sleep(1.1)
+    results.record("run", "Sat 7:00", "booked", "new")
+    rows, hidden = results.shown()
+    assert [x["message"] for x in rows] == ["new"] and hidden == 1

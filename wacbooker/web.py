@@ -268,8 +268,12 @@ class WebApp:
             "job": self.job.view() if self.job else None,
         }
 
-    def results(self) -> dict:
-        rows = list(reversed(results.recent(40)))
+    def results(self, show_all: bool = False) -> dict:
+        if show_all:
+            rows, hidden = results.recent(40), 0
+        else:
+            rows, hidden = results.shown(40)
+        rows = list(reversed(rows))
         out = []
         for r in rows:
             try:
@@ -283,7 +287,18 @@ class WebApp:
                        "unsure": "Unsure, check the club site"}.get(r.get("status"), r.get("status", "")) + f": {msg}"
             out.append({"when": when, "booking": r.get("booking", ""), "status": r.get("status", ""),
                         "kind": r.get("kind", ""), "message": msg})
-        return {"results": out, "log_file": str(paths.log_file())}
+        return {"results": out, "hidden": hidden, "cleared": bool(results.cleared_at()),
+                "log_file": str(paths.log_file())}
+
+    def clear_results(self, body: dict) -> dict:
+        """Hide every run so far from What happened (the history file and log are kept)."""
+        if body.get("restore"):
+            results.restore_view()
+            _log("what happened: showing all runs again")
+        else:
+            results.clear_view()
+            _log("what happened: cleared")
+        return {"ok": True}
 
     # --------------------------------------------------- saving
     def _commit(self, doc: Any, what: str) -> dict:
@@ -895,7 +910,7 @@ def make_handler(app: WebApp, token: str, port_ref: list[int]):
             if not path.startswith("/api/") or not self._authed():
                 return self._json(403 if path.startswith("/api/") else 404, {"ok": False, "errors": ["Not allowed."]})
             params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-            routes = {"/api/state": app.state, "/api/results": app.results,
+            routes = {"/api/state": app.state, "/api/results": lambda: app.results(params.get("all") == "1"),
                       "/api/ping": lambda: {"ok": True, "version": __version__},
                       "/api/update": lambda: app.check_update(params.get("force") == "1"),
                       "/api/job": lambda: app.job_view(params.get("id", ""))}
@@ -932,6 +947,7 @@ def make_handler(app: WebApp, token: str, port_ref: list[int]):
                 "/api/job/answer": lambda: app.job_answer(body),
                 "/api/player": lambda: app.name_player(body),
                 "/api/open-log": app.open_log,
+                "/api/results/clear": lambda: app.clear_results(body),
                 "/api/desktop-shortcut": app.desktop_shortcut,
                 "/api/heartbeat": lambda: {"ok": True, "busy": app.busy()},
                 "/api/quit": app.quit,

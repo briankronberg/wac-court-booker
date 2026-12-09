@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4
+
+- **Clear on What happened.** Hides every run so far from the page, so you only see new ones. Nothing changes on the club site. The full log and the app's run history are kept, and **Show them** brings the cleared runs back.
+
 ## 0.7.3
 
 - **My reservations shows who booked each reservation.** It shows the person's name instead of "FAMILY", and **Include family members** is now on by default.
