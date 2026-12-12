@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from . import clubtime, paths
-from .engine import (CONFIRMED, NO_POST, NOT_READY, OFFPAGE, REJECTED, UNKNOWN, Attempt, SiteError,
+from .engine import (CONFIRMED, NO_POST, NOT_READY, OFFPAGE, REJECTED, UNKNOWN, WAITING, Attempt, SiteError,
                      Slot)
 
 
@@ -914,7 +914,9 @@ class ClubSite:
             return Attempt(NOT_READY, "page still loading")
         m = match_rows(await self._rows(), self.member_name, partners)
         on_family = "AddFamilyMembers" in await self.url()
+        reloaded = False
         if not rows_enabled(m) and on_family and time.time() - self.last_fresh >= self.fresh_gap:
+            reloaded = True
             # Before the window the participants page is an offline render; only a
             # fresh load re-checks eligibility. Partner rows arrive a little after
             # the page itself, so watch it for a few seconds.
@@ -931,6 +933,8 @@ class ClubSite:
                 self.log(f"fresh load failed: {e}")
             self.last_fresh = time.time()
         if not rows_enabled(m) and not force:
+            if not reloaded:  # too soon after the last fresh load: nothing was checked
+                return Attempt(NOT_READY, WAITING)
             return Attempt(NOT_READY, "the club hasn't opened this time yet (fresh page)")
         req_at = time.time()
         if rows_enabled(m):

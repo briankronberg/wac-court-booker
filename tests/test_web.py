@@ -434,3 +434,17 @@ def test_runs_after_a_clear_still_show(tmp_path, monkeypatch):
     results.record("run", "Sat 7:00", "booked", "new")
     rows, hidden = results.shown()
     assert [x["message"] for x in rows] == ["new"] and hidden == 1
+
+
+def test_guard_rows_fold_into_the_booking_they_belong_to():
+    # 12/12: the guard's cancel row is written just before the booking's own row, so it
+    # read as if the guard went first. Its text is on the booking's row already.
+    from wacbooker import results
+    g = {"kind": "run", "booking": "Sat", "day": "2026-12-19", "part": "blocker-cancel", "status": "cancelled",
+         "login": "me", "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
+    b = {"kind": "run", "booking": "Sat", "day": "2026-12-19", "part": "main", "status": "booked", "login": "me",
+         "message": "Booked: Ct 5, Sat 12/19 7:00 AM, 90 min Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
+    assert results.folded([g, b]) == [b]
+    # the backstop's own cancel (no booking row says it) stays
+    lone = {**g, "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 6)."}
+    assert results.folded([lone, b]) == [lone, b]

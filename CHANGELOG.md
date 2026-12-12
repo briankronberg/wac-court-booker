@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.5
+
+- **What happened shows the guard slot in the right order.** The guard slot was always cancelled after its court was booked (on 12/12: Ct 6 booked at 6:00:34, guard cancelled at 6:00:44). But the cancel was saved a moment before the booking, so the page listed it as if it came first. The cancel is now shown only on the end of the booking's own line. A guard slot the safety check cancels on its own still gets its own line.
+- **Fresh page loads at the window go back to back.** While waiting for the club to open a time, the app reloads the page over and over. Between reloads it sat idle until the next whole second, about half a second per reload. It no longer does.
+- **The log says which login each line is for** when two logins book together, and leaves out the many "not open yet" lines that checked nothing.
 ## 0.7.4
 
 - **Clear on What happened.** Hides every run so far from the page, so you only see new ones. Nothing changes on the club site. The full log and the app's run history are kept, and **Show them** brings the cleared runs back.

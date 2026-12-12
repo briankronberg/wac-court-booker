@@ -57,6 +57,21 @@ def restore_view() -> None:
         pass
 
 
+def folded(rows: list[dict]) -> list[dict]:
+    """Rows for the What happened page, oldest first. A booking settles its guard slot
+    before its own row is written, so the guard's row lands first and reads as if the
+    guard went before the booking. Its text is already on the end of the booking's row,
+    so that guard row is left out. A guard row with no such booking row (the backstop's)
+    stays."""
+    def covered(i: int, g: dict) -> bool:
+        text = (g.get("message") or "").strip()
+        return bool(text) and any(
+            r.get("kind") == "run" and r.get("booking") == g.get("booking") and r.get("day") == g.get("day")
+            and r.get("part") != "blocker-cancel" and text in (r.get("message") or "")
+            for r in rows[i + 1:])
+    return [r for i, r in enumerate(rows) if not (r.get("part") == "blocker-cancel" and covered(i, r))]
+
+
 def shown(n: int = 40) -> tuple[list[dict], int]:
     """The last n runs not hidden by Clear, and how many of the last n were hidden."""
     rows = recent(n)

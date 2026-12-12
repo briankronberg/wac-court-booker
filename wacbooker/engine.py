@@ -31,6 +31,9 @@ OFFPAGE = "OFFPAGE"       # the answer landed somewhere else (bounced, signed ou
 NO_POST = "NO_POST"       # the press didn't send anything
 UNKNOWN = "UNKNOWN"       # a commit was sent and no answer came back
 NOT_READY = "NOT_READY"   # the page was still loading; nothing was sent
+# NOT_READY detail for a check made too soon after the last fresh load: nothing was
+# looked at, so the press loop neither logs nor counts it.
+WAITING = "waiting for the next fresh load"
 
 EARLY_MARKERS = ("advance", "eligible for enrollment")
 
@@ -443,6 +446,10 @@ class Engine:
             if force:
                 self._forced_at = self.rel()
             a = await self.site.attempt(self.b.partners, force=force)
+            if a.outcome == NOT_READY and a.detail == WAITING:
+                n -= 1  # not a press: it mustn't push the once-a-second schedule ahead
+                await self.clock.sleep(0.1)
+                continue
             rec = {"t": round(self.rel(), 1), "outcome": a.outcome, "detail": a.detail[:120],
                    "court": self.slot.court, "length": self.slot.length}
             self.attempts.append(rec)
