@@ -181,6 +181,18 @@ def test_fresh_pages_until_the_gate_then_one_press():
     assert site.presses == 1   # nothing sent while the page's rows were still off
 
 
+def test_checks_between_fresh_loads_dont_hold_up_the_next_load():
+    # Checks made too soon after a fresh load each moved the once-a-second schedule on,
+    # so every reload cycle sat idle up to the next whole second (5 s cycles, not 4.5 s).
+    res, site, *_ = run(site_kw={"reload_s": 4.0, "gate_s": 30.0, "answer_s": 0.5})
+    assert res.booked
+    # fresh loads go back to back (load + the half-second gap), so the first one after
+    # the gate gets the court
+    gaps = [b - a for a, b in zip(site.loads, site.loads[1:])]
+    assert max(gaps) <= 4.0 + 0.5 + 0.2
+    assert site.press_times[-1] <= 30.0 + 2 * 4.7
+
+
 def test_chooser_picks_in_place_of_pick():
     def forced(open_by_len, b, tried):
         return open_by_len[90][3]

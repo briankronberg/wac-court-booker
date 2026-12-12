@@ -358,7 +358,9 @@ async def run_group(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, lo
             site = await start_site(cfg, lg, log)
         except SiteError as e:
             return RunResult("unsure", f"couldn't open {member.login}'s page: {e}")
-        eng = Engine(b.for_member(member), occ, site, clock, log=log, chooser=group.chooser(i),
+        # each line says whose it is: the logins run side by side in one log
+        eng = Engine(b.for_member(member), occ, site, clock, log=lambda m, who=member.login: log(f"{who}: {m}"),
+                     chooser=group.chooser(i),
                      first_court=first_courts.get(member.login) if first_courts else None)
         try:
             try:

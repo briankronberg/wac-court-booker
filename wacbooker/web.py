@@ -273,7 +273,7 @@ class WebApp:
             rows, hidden = results.recent(40), 0
         else:
             rows, hidden = results.shown(40)
-        rows = list(reversed(rows))
+        rows = list(reversed(results.folded(rows)))
         out = []
         for r in rows:
             try:

@@ -36,8 +36,13 @@ class FakeSite:
                  open_courts: dict[int, list[int]] | None = None, taken_at=None,
                  answer_s: float = 2.0, unknown_on=(), report=None, grid_after_unknown=None,
                  stage_glitches: int = 0, login_fails: int = 0, bad_password: bool = False,
-                 mine=None, forced_only=False, free_courts=None, grid=None):
+                 mine=None, forced_only=False, free_courts=None, grid=None, reload_s: float | None = None):
         self.clock = clock
+        # Like the real page: before the gate each check is a fresh load taking reload_s;
+        # a check within half a second of the last load does nothing (engine.WAITING).
+        self.reload_s = reload_s
+        self.last_fresh = -1e18
+        self.loads: list[float] = []  # when each fresh load finished (rel to W)
         self.W = W
         self.gate_s = gate_s
         self.open_courts = open_courts or {90: [3, 4, 5], 60: [3, 4, 5], 30: [3, 4, 5]}
@@ -111,6 +116,15 @@ class FakeSite:
 
     async def attempt(self, partners, force=False) -> Attempt:
         assert not self.pending_unknown, "pressed again over an unanswered commit"
+        if self.reload_s is not None and self.rel() < self.gate_s and not force:
+            if self.clock.now() - self.last_fresh < 0.5:
+                await self.clock.sleep(0.01)  # real ones take a few ms (14 in 0.1 s on 12/12)
+                return Attempt(engine.NOT_READY, engine.WAITING)
+            await self.clock.sleep(self.reload_s)
+            self.last_fresh = self.clock.now()
+            self.loads.append(self.rel())
+            if self.rel() < self.gate_s:  # rows still off: back straight away, nothing sent
+                return Attempt(engine.NOT_READY, "the club hasn't opened this time yet (fresh page)")
         self.press_times.append(self.rel())
         slot = self.staged
         await self.clock.sleep(self.answer_s)
