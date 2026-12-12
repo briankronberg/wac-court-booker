@@ -83,7 +83,7 @@ The menu writes `%LOCALAPPDATA%\WAC Court Booker\bookings.yaml`. You can edit it
 
 ## How a booking runs
 
-Each booking has its own task in Task Scheduler under `\WAC Court Booker\`. It starts 75 minutes before the window W (to cover a daylight-saving week), waits until W − 15 minutes, then:
+Each booking has its own task in Task Scheduler under `\WAC Court Booker\`. It starts 15 minutes before the window W (in the week daylight saving starts, W is an hour earlier on the clock, so that week has a trigger of its own), then:
 
 1. signs in with a hidden browser, opens the court grid for the target day and picks the first court on your list that's open at your length;
 2. clicks through to the participants page and ticks you and your partners, then keeps the page fresh until 45 seconds before W;

@@ -1,6 +1,9 @@
 """Pure helpers in site.py, scheduler.py and runner.py (no browser, no Task Scheduler)."""
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta
+
+import pytest
 
 from wacbooker import clubtime, scheduler
 from wacbooker.engine import Slot
@@ -89,3 +92,51 @@ def test_quiet_slot_picks_preferred_court_more_than_25h_away():
     assert pick_quiet_slot(slots, [4, "any"], now) == slots[1]          # 12/02 is under 25 h away
     assert pick_quiet_slot(slots, [9, "any"], now) == slots[2]          # earliest, then lowest court
     assert pick_quiet_slot(slots, [9], now) is None
+
+
+def _cfg(b):
+    return SimpleNamespace(bookings=[b])
+
+
+def _pc_on_central_time():
+    jan = clubtime.slot_start(date(2027, 1, 1), 0).astimezone()
+    jul = clubtime.slot_start(date(2027, 7, 1), 0).astimezone()
+    return jan.utcoffset().total_seconds() == -6 * 3600 and jul.utcoffset().total_seconds() == -5 * 3600
+
+
+@pytest.mark.skipif(not _pc_on_central_time(), reason="checks PC clock times; needs a Central-time PC")
+def test_weekly_trigger_starts_15_minutes_before_the_window_with_a_daylight_saving_extra():
+    b = booking(day=5, time=7 * 60)  # Saturdays 7:00 AM: the window opens Saturday 6:00 AM
+    now = clubtime.slot_start(date(2026, 12, 12), 12 * 60)
+    xml = next(p for p in scheduler.plan(_cfg(b), "InteractiveToken", now) if p.name.endswith(b.name)).xml
+    root = ET.fromstring(xml.split("\n", 1)[1])
+    weekly = datetime.fromisoformat(root.find("t:Triggers/t:CalendarTrigger/t:StartBoundary", NS).text)
+    assert weekly == datetime(2026, 12, 19, 5, 45)
+    extra = [datetime.fromisoformat(t.find("t:StartBoundary", NS).text)
+             for t in root.findall("t:Triggers/t:TimeTrigger", NS)]
+    # 3/20/2027 7:00 AM (daylight time) opens 169 h before: 3/13 5:00 AM standard time.
+    # The week it ends needs nothing extra: that window is at 7:00, after the 5:45 start.
+    assert extra == [datetime(2027, 3, 13, 4, 45), datetime(2028, 3, 11, 4, 45)]
+
+
+@pytest.mark.skipif(not _pc_on_central_time(), reason="checks PC clock times; needs a Central-time PC")
+def test_a_first_run_in_the_daylight_saving_week_still_gets_the_usual_weekly_time():
+    b = booking(day=5, time=7 * 60)
+    now = clubtime.slot_start(date(2027, 3, 6), 12 * 60)  # next run: 3/13, the early week
+    p = next(p for p in scheduler.plan(_cfg(b), "InteractiveToken", now) if p.name.endswith(b.name))
+    root = ET.fromstring(p.xml.split("\n", 1)[1])
+    weekly = datetime.fromisoformat(root.find("t:Triggers/t:CalendarTrigger/t:StartBoundary", NS).text)
+    assert weekly == datetime(2027, 3, 13, 5, 45)
+    assert p.next_run.replace(tzinfo=None) == datetime(2027, 3, 13, 4, 45)
+
+
+def test_weekly_trigger_that_fires_after_its_week_already_ran_stays_quiet(tmp_path, monkeypatch):
+    # In the daylight-saving week the extra trigger books; the weekly one fires an hour
+    # after the window. It must not report "the PC was off".
+    monkeypatch.setenv("WACB_HOME", str(tmp_path))
+    from wacbooker import results, runner
+    d = date(2027, 3, 20)
+    assert not runner.already_ran("Sat", d, "main")
+    results.record("run", "Sat", "booked", "Booked", part="main", day=d.isoformat())
+    assert runner.already_ran("Sat", d, "main")
+    assert not runner.already_ran("Sat", d, "next")

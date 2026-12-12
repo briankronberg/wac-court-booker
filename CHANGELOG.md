@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.6
+
+- **Booking tasks start 15 minutes before the window, not 75.** For a 7:00 AM Saturday court that's 5:45 AM instead of 4:45 AM, and the guard slot and second session move up the same way. The extra hour was there for the one week each spring when daylight saving moves the window an hour earlier on the clock. Each task now gets its own one-time trigger for that week, worked out two years ahead. Next time is 3/13/2027.
 ## 0.7.5
 
 - **What happened shows the guard slot in the right order.** The guard slot was always cancelled after its court was booked (on 12/12: Ct 6 booked at 6:00:34, guard cancelled at 6:00:44). But the cancel was saved a moment before the booking, so the page listed it as if it came first. The cancel is now shown only on the end of the booking's own line. A guard slot the safety check cancels on its own still gets its own line.

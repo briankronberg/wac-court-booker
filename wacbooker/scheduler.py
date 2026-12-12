@@ -1,9 +1,10 @@
 """Windows Task Scheduler: one task per booking under \\WAC Court Booker\\.
 
-Each task starts 75 minutes before its booking window W (the run then waits
-until W - 15 min), wakes the PC, starts late if the PC was off, and never runs
-two copies at once. Weekly bookings use a weekly trigger at PC-local time;
-one-offs a single trigger. All PowerShell work runs in pwsh (PowerShell 7).
+Each task starts 15 minutes before its booking window W, wakes the PC, starts late
+if the PC was off, and never runs two copies at once. Weekly bookings use a weekly
+trigger at PC-local time, plus a one-time trigger for each week (two years ahead)
+where daylight saving puts W earlier on the clock than usual; one-offs a single
+trigger. All PowerShell work runs in pwsh (PowerShell 7).
 
 Signed-out runs use logon type "Password": Windows stores the Windows
 password with the task so the run can reach Credential Manager. Every
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -101,15 +103,19 @@ class Plan:
 
 
 def build_xml(b: Booking, run_at: datetime, logon: str, now: datetime | None = None,
-              command: str | None = None, arguments: str | None = None) -> str:
+              command: str | None = None, arguments: str | None = None,
+              extra: list[datetime] | None = None) -> str:
     """Task XML. `logon` is 'InteractiveToken' or 'Password'. __USER__ is filled
-    in by PowerShell with the current Windows account."""
+    in by PowerShell with the current Windows account. `extra`: one-time triggers on
+    top of a weekly one (the daylight-saving weeks)."""
     now = now or datetime.now().astimezone()
     start = _local(run_at)
     if b.day is not None:
         trig = (f"<CalendarTrigger><StartBoundary>{start:%Y-%m-%dT%H:%M:%S}</StartBoundary>"
                 f"<Enabled>true</Enabled><ScheduleByWeek><DaysOfWeek><{DAY_TAGS[start.weekday()]} />"
                 f"</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek></CalendarTrigger>")
+        trig += "".join(f"<TimeTrigger><StartBoundary>{_local(x):%Y-%m-%dT%H:%M:%S}</StartBoundary>"
+                        f"<Enabled>true</Enabled></TimeTrigger>" for x in (extra or []))
     else:
         if start < now:
             start = now + timedelta(minutes=1)
@@ -154,9 +160,32 @@ def plan(cfg: Config, logon: str, now: datetime | None = None) -> list[Plan]:
             nxt = b.next_runs(now_c - clubtime.LATE_OK, 1, p.key)
             if not nxt:
                 continue
-            xml = build_xml(b, nxt[0].run_at, logon, now=now, arguments=run_args(b.name, p.key))
-            out.append(Plan(task_name(b.name, p.key), b.name, xml, nxt[0].run_at, b.active))
+            run_at, extra = nxt[0].run_at, []
+            if b.day is not None:
+                run_at, extra = weekly_times(b.next_runs(now_c - clubtime.LATE_OK, DST_WEEKS, p.key))
+            xml = build_xml(b, run_at, logon, now=now, arguments=run_args(b.name, p.key), extra=extra)
+            out.append(Plan(task_name(b.name, p.key), b.name, xml, min([run_at] + extra), b.active))
     return out
+
+
+DST_WEEKS = 106  # two years of weekly runs: the extra daylight-saving triggers reach this far
+
+
+def weekly_times(runs: list[clubtime.Occurrence]) -> tuple[datetime, list[datetime]]:
+    """(first run of the weekly trigger, extra one-time runs). The weekly trigger is at
+    the usual PC clock time; a week whose run comes earlier on the clock (W moved by
+    daylight saving) gets a trigger of its own. A week whose run comes later needs none:
+    the weekly trigger starts it early and it waits."""
+    local = [_local(o.run_at) for o in runs]
+    clock = Counter(t.hour * 60 + t.minute for t in local).most_common(1)[0][0]
+
+    def off(t: datetime) -> int:  # minutes this run is past the usual clock time, within +-12 h
+        return (t.hour * 60 + t.minute - clock + 720) % 1440 - 720
+    # the weekly trigger's first firing: the first run moved to the usual clock time
+    # (wall-clock arithmetic on purpose: the trigger is a wall-clock time)
+    first = (local[0].replace(tzinfo=None, second=0, microsecond=0)
+             - timedelta(minutes=off(local[0]))).astimezone()
+    return first, [t for t in local if off(t) < 0]
 
 
 REGISTER_PS = r"""
