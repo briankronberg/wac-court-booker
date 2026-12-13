@@ -12,6 +12,7 @@ from typing import Callable
 
 from . import clubtime, config, creds, mail, notify, partrun, paths, results, session
 from .config import Booking, PartKey
+from .guard import _finish_guard, _guard_async, _guard_backstop
 
 Say = Callable[[str], None]
 
@@ -221,18 +222,3 @@ def _report(b: Booking, part: PartKey, occ: clubtime.Occurrence, out: dict, log)
     notify.toast(title, body)
     log(f"done: {body}")
     return 0 if all_booked else 1
-
-
-# ---------------------------------------------------------------- re-exports
-# The guard, Book Now, people, views and checks code moved to their own modules; their
-# names stay importable from here (the menu, the web app, the CLI and the tests use them).
-from .guard import (BACKSTOP_AFTER, _finish_guard, _guard_async, _guard_backstop,  # noqa: E402,F401
-                    plan_blocker, settle_guard)
-from .booknow import book_now, book_now_block  # noqa: E402,F401
-from .people import (SUFFIXES, _club_form, _first_last, buddy_list, initial_last,  # noqa: E402,F401
-                     keep_family, keep_member, known_names, load_buddies, load_family,
-                     load_players, login_for_host, name_fits, read_family, save_buddies,
-                     save_player, short_name)
-from .views import (_court_list, calendar_cells, calendar_on, cancel_on, court_check_on,  # noqa: E402,F401
-                    courts_free, past_cut, read_at, reservation_view, reservations_on)
-from .checks import dry_run, login_test, pick_quiet_slot, test_booking  # noqa: E402,F401

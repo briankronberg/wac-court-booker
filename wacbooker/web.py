@@ -23,7 +23,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import APP_NAME, __version__, change, clubtime, config, creds, live, mail, notify, paths, results, runner, scheduler
+from . import (__version__, APP_NAME, change, clubtime, config, creds, live, mail, notify, paths, people,
+               results, scheduler)
 from . import site as site_mod
 from .config import Booking, Login, PartKey
 # The HTTP handler, the jobs and the plain-words views live in webhttp, webjobs and
@@ -70,7 +71,7 @@ class WebApp(JobsMixin):
             tasks = {t["name"]: t for t in scheduler.status()}
         except Exception:  # noqa: BLE001
             tasks = {}
-        buddies = runner.load_buddies()
+        buddies = people.load_buddies()
         logins = []
         for lg in cfg.logins:
             entry = buddies.get(lg.nickname) or {}
@@ -418,7 +419,7 @@ class WebApp(JobsMixin):
         except (TypeError, ValueError):
             raise UserError("Pick a booked court first.")
         try:
-            shown = runner.save_player(hid, str(body.get("club") or ""), str(body.get("name") or ""))
+            shown = people.save_player(hid, str(body.get("club") or ""), str(body.get("name") or ""))
         except ValueError as e:
             raise UserError(str(e))
         return {"ok": True, "shown": shown}

@@ -2,6 +2,8 @@
 import asyncio
 from datetime import datetime
 
+from wacbooker import views
+from wacbooker import people
 from wacbooker import clubtime, runner, site as S, web
 
 from test_availability import wait_job
@@ -33,13 +35,13 @@ def test_parse_report():
 
 def test_reservation_view_flags_the_fee():
     r = S.parse_report(ROWS)[0]  # Sat 11/28 7:00 AM
-    v = runner.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 27).date(), 9 * 60))
+    v = views.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 27).date(), 9 * 60))
     assert v["fee"] and not v["started"] and v["what"] == "Singles" and v["span"] == "7:00 AM to 8:30 AM"
-    v = runner.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 26).date(), 9 * 60))
+    v = views.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 26).date(), 9 * 60))
     assert not v["fee"] and v["day"] == "2026-11-28"
-    v = runner.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 28).date(), 7 * 60 + 5))
+    v = views.reservation_view(r, clubtime.slot_start(datetime(2026, 11, 28).date(), 7 * 60 + 5))
     assert v["started"] and not v["fee"]
-    g = runner.reservation_view(S.parse_report(ROWS)[2], clubtime.slot_start(datetime(2026, 11, 26).date(), 0))
+    g = views.reservation_view(S.parse_report(ROWS)[2], clubtime.slot_start(datetime(2026, 11, 26).date(), 0))
     assert g["what"] == "Genie ball machine"
 
 
@@ -152,10 +154,10 @@ def test_login_for_host_uses_saved_member_names(tmp_path, monkeypatch):
 
     class Site:
         member_name = "Sam  Lee"
-    runner.keep_member(cfg.login("wife"), Site())
-    assert runner.login_for_host(cfg, "sam lee") == "wife"
-    assert runner.login_for_host(cfg, "Kim Park") is None
-    assert runner.login_for_host(cfg, "") is None
+    people.keep_member(cfg.login("wife"), Site())
+    assert people.login_for_host(cfg, "sam lee") == "wife"
+    assert people.login_for_host(cfg, "Kim Park") is None
+    assert people.login_for_host(cfg, "") is None
 
 
 def test_family_reservation_is_cancelled_with_the_hosts_login(srv, monkeypatch, tmp_path):
@@ -174,7 +176,7 @@ def test_family_reservation_is_cancelled_with_the_hosts_login(srv, monkeypatch, 
 
     class Site:
         member_name = "Sam Lee"
-    runner.keep_member(cfg.login(wife), Site())
+    people.keep_member(cfg.login(wife), Site())
 
     _, r = call(srv, "/api/job", {"kind": "reservations", "login": "me", "from": "2026-11-26",
                                   "to": "2026-12-25", "family": True})

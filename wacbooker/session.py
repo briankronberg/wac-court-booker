@@ -12,21 +12,41 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable, Protocol
 
 from . import creds
 from .config import Config, Login
-from .engine import SiteError
+from .engine import Site, SiteError, Slot
 from .site import ClubSite
 
 Log = Callable[[str], None]
+
+
+class Page(Site, Protocol):
+    """Everything callers use on a club session's page: the booking engine's part
+    (engine.Site) plus reading the club's lists and cancelling. ClubSite is the real
+    one; tests put fakes with the methods they need behind `start`."""
+    member_name: str                 # set by login()
+    family: list[str] | None         # set once a participants page was read
+
+    async def start(self) -> None: ...
+    async def close(self) -> None: ...
+    async def buddies(self) -> list[str]: ...
+    async def list_open(self, date: str, length: int, play: str) -> list[Slot]: ...
+    async def day_availability(self, date: str, svc: str | None = None, machines: bool = False) -> dict: ...
+    async def reservations(self, frm: str, to: str, family: bool = False) -> list[dict]: ...
+    async def reservation_host(self, guid: str) -> str: ...
+    async def cancel_reservation(self, guid: str, expect: dict) -> str: ...
+    async def cancel(self, slot: Slot, tries: int = 3) -> None: ...
+    async def note_family(self, wait: float = 5) -> None: ...
+    async def back_out(self) -> None: ...
 
 
 class NotStarted(SiteError):
     """The browser didn't start, so no page was opened and nothing was sent."""
 
 
-async def start(cfg: Config, login: Login, log: Log) -> ClubSite:
+async def start(cfg: Config, login: Login, log: Log) -> Page:
     """Start the configured browser for `login`; if the app's own Chromium won't start,
     try Edge. Raises NotStarted."""
     site = _make(cfg, login, log)
@@ -46,7 +66,7 @@ async def start(cfg: Config, login: Login, log: Log) -> ClubSite:
 
 
 @asynccontextmanager
-async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[ClubSite]:
+async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[Page]:
     """A started page for `login`, closed on the way out. Raises NotStarted before the
     body runs if the browser won't start. Signing in is the body's (or the engine's) job."""
     from .people import keep_family
@@ -59,7 +79,7 @@ async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[ClubSite]:
 
 
 async def signed_in(cfg: Config, login: Login, log: Log, say: Callable[[str], None],
-                    fn: Callable[[ClubSite], Awaitable[Any]], failed: str, default: Any = None) -> Any:
+                    fn: Callable[[Page], Awaitable[Any]], failed: str, default: Any = None) -> Any:
     """Open a page for `login`, sign in once and return `fn(site)`. If the browser
     won't start, or signing in or `fn` fails, say so (`failed: why`) and return `default`."""
     try:

@@ -28,16 +28,29 @@ def run_clock() -> tuple[RealClock, str]:
     return RealClock(offset, measure=clock_mod.server_offset), f"PC clock correction {offset:+.2f}s ({src})"
 
 
-async def run(cfg: Config, b: Booking, occ: clubtime.Occurrence, log: Log,
-              first_courts=None, guards=None) -> dict[str, RunResult]:
-    """A scheduled part. `first_courts` and `guards` may be callables: they're looked up
-    after the wait, since the first part or the guard run may only just have finished."""
+async def staged(occ: clubtime.Occurrence, log: Log, what: str) -> RealClock:
+    """The run's clock, after waiting until 15 minutes before `occ`'s window. `what`
+    starts the first log line ("target …", "guard slot for …")."""
     rc, correction = run_clock()
-    log(f"target {clubtime.fmt_when(occ.start)}, window {occ.window:%m/%d %H:%M:%S} Central; {correction}")
+    log(f"{what}; {correction}")
     wait = occ.window.timestamp() - clubtime.STAGE_LEAD.total_seconds() - rc.now()
     if wait > 0:
         log(f"waiting {wait / 60:.0f} min until 15 minutes before the window")
         await asyncio.sleep(wait)
+    return rc
+
+
+Courts = dict[str, int]
+
+
+async def run(cfg: Config, b: Booking, occ: clubtime.Occurrence, log: Log,
+              first_courts: Courts | Callable[[], Courts] | None = None,
+              guards: dict | Callable[[], dict] | None = None) -> dict[str, RunResult]:
+    """A scheduled part: wait, then book. `first_courts` and `guards` may be functions:
+    they're looked up after the wait, since the first part or the guard run may only
+    just have finished."""
+    rc = await staged(occ, log, f"target {clubtime.fmt_when(occ.start)}, "
+                                f"window {occ.window:%m/%d %H:%M:%S} Central")
     if callable(first_courts):
         first_courts = first_courts() or None
     found = {k: v for k, v in (guards() if callable(guards) else guards or {}).items() if v is not None}

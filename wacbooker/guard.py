@@ -71,12 +71,7 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
     slot and book it with the usual engine. Coordinated logins plan one at a time on a
     shared list, next to a guard already planned when they can. Returns {login: RunResult}."""
     from .engine import RunResult
-    rc, correction = partrun.run_clock()
-    log(f"guard slot for {clubtime.fmt_when(occ.start)}; {correction}")
-    wait = occ.window.timestamp() - clubtime.STAGE_LEAD.total_seconds() - rc.now()
-    if wait > 0:
-        log(f"waiting {wait / 60:.0f} min until 15 minutes before the window")
-        await asyncio.sleep(wait)
+    rc = await partrun.staged(occ, log, f"guard slot for {clubtime.fmt_when(occ.start)}")
     main = b.part(PartKey.MAIN)
     main_length = min(b.for_part(PartKey.MAIN).lengths)
     date_s = occ.day.strftime("%m/%d/%Y")

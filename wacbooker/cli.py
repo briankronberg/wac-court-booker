@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    from . import clock, clubtime, config, menu, runner, scheduler
+    from . import checks, clock, clubtime, config, menu, people, runner, scheduler
 
     cmd = args.cmd or "menu"
     if cmd == "menu":
@@ -123,9 +123,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: {e}")
         return 0 if r.ok else 1
     if cmd == "test-login":
-        return 0 if asyncio.run(runner.login_test(cfg, _login(cfg, args.login), print)) else 1
+        return 0 if asyncio.run(checks.login_test(cfg, _login(cfg, args.login), print)) else 1
     if cmd == "buddies":
-        names = asyncio.run(runner.buddy_list(cfg, _login(cfg, args.login), print))
+        names = asyncio.run(people.buddy_list(cfg, _login(cfg, args.login), print))
         if names is None:
             return 1
         print(f"{len(names)} buddies saved.")
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         b = cfg.booking(args.booking)
         if not b:
             raise SystemExit(f"No booking called '{args.booking}'.")
-        return 0 if asyncio.run(runner.dry_run(cfg, b, print)) else 1
+        return 0 if asyncio.run(checks.dry_run(cfg, b, print)) else 1
     if cmd == "selftest":
         return selftest(cfg, args.out, args.browser, args.toast)
     return 2

@@ -7,7 +7,7 @@ import pytest
 
 from wacbooker import clubtime, scheduler
 from wacbooker.engine import Slot
-from wacbooker.runner import pick_quiet_slot
+from wacbooker.checks import pick_quiet_slot
 from wacbooker.site import court_from, match_rows, report_has, row_matches, rows_enabled
 
 from fakes import booking
