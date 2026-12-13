@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 
 from conftest import saved_rows
 from conftest import part_run
+from wacbooker import booknow
 from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler, web
@@ -237,7 +238,7 @@ def test_book_now_books_the_second_on_the_same_court(monkeypatch):
                               "then": 30}, 1, errs)
     assert not errs, errs
     said = []
-    out = asyncio.run(runner.book_now(_cfg(b), b, said.append, clock))
+    out = asyncio.run(booknow.book_now(_cfg(b), b, said.append, clock))
     assert out == "booked"
     assert [(s.length, s.court) for s in site.booked] == [(90, 5), (30, 5)]
     assert "close" in site.calls
@@ -256,7 +257,7 @@ def test_book_now_books_the_second_when_the_first_failed(monkeypatch):
                               "date": d.isoformat(), "time": "3:00 PM", "length": 90, "courts": [5, "any"],
                               "then": 30}, 1, errs)
     assert not errs, errs
-    out = asyncio.run(runner.book_now(_cfg(b), b, lambda s: None, clock))
+    out = asyncio.run(booknow.book_now(_cfg(b), b, lambda s: None, clock))
     assert out == "not_booked"
     assert [(s.length, s.court) for s in site.booked] == [(30, 5)]
 
@@ -280,7 +281,7 @@ def test_book_now_defers_the_second_when_its_window_is_closed(monkeypatch):
                               "length": 90, "courts": [5, "any"], "then": 60}, 1, errs)
     assert not errs, errs
     said = []
-    out = asyncio.run(runner.book_now(_cfg(b), b, said.append, clock))
+    out = asyncio.run(booknow.book_now(_cfg(b), b, said.append, clock))
     assert out == "booked"
     assert [(s.length, s.court) for s in site.booked] == [(90, 5)]
     assert any("second session" in x for x in said)
@@ -313,7 +314,7 @@ def test_book_now_group_books_the_second_per_login(monkeypatch):
                 for m in pb.members}
 
     monkeypatch.setattr(partrun, "book", fake_group)
-    out = asyncio.run(runner.book_now(cfg, b, lambda s: None))
+    out = asyncio.run(booknow.book_now(cfg, b, lambda s: None))
     assert out == "booked"
     assert got[0] == (900, None)
     assert got[1] == (990, {"me": 4, "other": 5})
@@ -346,7 +347,7 @@ def test_book_now_group_defers_the_second_when_its_window_is_closed(monkeypatch)
 
     monkeypatch.setattr(partrun, "book", fake_group)
     said = []
-    out = asyncio.run(runner.book_now(cfg, b, said.append, FakeClock(fixed.timestamp())))
+    out = asyncio.run(booknow.book_now(cfg, b, said.append, FakeClock(fixed.timestamp())))
     assert out == "booked"
     assert [g[0] for g in got] == [t.hour * 60 + t.minute]
     assert any("second session" in x for x in said)
@@ -379,7 +380,7 @@ def test_book_now_group_books_the_second_when_the_first_failed(monkeypatch):
 
     monkeypatch.setattr(partrun, "book", fake_group)
     said = []
-    out = asyncio.run(runner.book_now(cfg, b, said.append))
+    out = asyncio.run(booknow.book_now(cfg, b, said.append))
     assert out == "not_booked"
     assert [g[0] for g in got] == [900, 990]
 
@@ -410,7 +411,7 @@ def test_book_now_job_sends_then(srv, monkeypatch):
     async def fake(cfg, b, say, clock=None):
         ran.append(b.then)
         return "booked"
-    monkeypatch.setattr(runner, "book_now", fake)
+    monkeypatch.setattr(booknow, "book_now", fake)
     _, r = call(srv, "/api/job", {**body, "confirmed": True})
     assert r.get("job"), r
     j = wait_job(srv, r["job"]["id"])

@@ -5,8 +5,8 @@ import asyncio
 import getpass
 from datetime import date, datetime, timedelta
 
-from . import (APP_NAME, __version__, change, clock, clubtime, config, creds, notify, paths, picker, results,
-               runner, scheduler)
+from . import (__version__, APP_NAME, change, checks, clock, clubtime, config, creds, notify, paths, people,
+               picker, results, scheduler)
 from .config import Booking, Login
 
 MENU = f"""
@@ -182,7 +182,7 @@ class App:
             f"{', ' + str(out.removed) + ' removed' if out.removed else ''}).")
 
     def buddies(self, nickname: str) -> list[str]:
-        return (runner.load_buddies().get(nickname) or {}).get("names") or []
+        return (people.load_buddies().get(nickname) or {}).get("names") or []
 
     def offer_family(self, login: Login) -> list[str] | None:
         """Ask, then read the login's family members (a few seconds with a court in the cart)."""
@@ -193,7 +193,7 @@ class App:
         if not yes("  Read your family members now?", True):
             say("  Skipped. A test booking also reads them, or use menu 7 later.")
             return None
-        fam = asyncio.run(runner.read_family(self.cfg, login, say))
+        fam = asyncio.run(people.read_family(self.cfg, login, say))
         if fam is not None:
             say(f"  Family members: {', '.join(fam) if fam else 'none on this account'}.")
         return fam
@@ -236,8 +236,8 @@ class App:
         login = self.cfg.login(nickname)
         buddies = self.buddies(nickname)
         if not buddies and login and yes("Read your buddy list from the club site first, to pick partners by name?"):
-            buddies = asyncio.run(runner.buddy_list(self.cfg, login, say)) or []
-        family = runner.load_family(nickname)
+            buddies = asyncio.run(people.buddy_list(self.cfg, login, say)) or []
+        family = people.load_family(nickname)
         if family is None and login and buddies:
             family = self.offer_family(login)
         family = family or []
@@ -453,9 +453,9 @@ class App:
         if not self.commit(f"login '{nick}' (password saved in Windows Credential Manager)"):
             return None
         say("Testing it ...")
-        if asyncio.run(runner.login_test(self.cfg, login, say)):
+        if asyncio.run(checks.login_test(self.cfg, login, say)):
             say("Reading the buddy list ...")
-            names = asyncio.run(runner.buddy_list(self.cfg, login, say))
+            names = asyncio.run(people.buddy_list(self.cfg, login, say))
             if names is not None:
                 say(f"  {len(names)} buddies saved for picking partners.")
             self.offer_family(login)
@@ -466,13 +466,13 @@ class App:
     def test_login(self) -> None:
         login = self.pick_login("Test which login?")
         if login:
-            asyncio.run(runner.login_test(self.cfg, login, say))
+            asyncio.run(checks.login_test(self.cfg, login, say))
 
     def read_buddies(self) -> None:
         login = self.pick_login("Whose buddy list?")
         if not login:
             return
-        names = asyncio.run(runner.buddy_list(self.cfg, login, say))
+        names = asyncio.run(people.buddy_list(self.cfg, login, say))
         if names is not None:
             say(f"  {len(names)} buddies: " + ", ".join(names))
 
@@ -522,18 +522,18 @@ class App:
         say("\n1. Login test")
         for lg in self.cfg.logins:
             say(f" {lg.nickname}:")
-            asyncio.run(runner.login_test(self.cfg, lg, say))
+            asyncio.run(checks.login_test(self.cfg, lg, say))
         say("\n2. Clock check")
         say("  " + clock.report()[1])
         say("\n3. Buddy lists")
         for lg in self.cfg.logins:
-            names = asyncio.run(runner.buddy_list(self.cfg, lg, say))
+            names = asyncio.run(people.buddy_list(self.cfg, lg, say))
             if names is not None:
                 say(f"  {lg.nickname}: {len(names)} buddies" + (f" (e.g. {', '.join(names[:3])})" if names else ""))
         say("\n4. Dry run")
         b = self.pick_booking("Dry run which booking?") if self.cfg.bookings else None
         if b:
-            asyncio.run(runner.dry_run(self.cfg, b, say))
+            asyncio.run(checks.dry_run(self.cfg, b, say))
         else:
             say("  Skipped (no booking chosen).")
         say("\n5. Test booking (real)")
@@ -551,7 +551,7 @@ class App:
         b = next((x for x in self.cfg.bookings if x.login == login.nickname and x.play == "singles"), None)
         partners = b.partners if b else self.pick_partners(login.nickname, "singles", [])
         courts = b.courts if b else ["any"]
-        r = asyncio.run(runner.test_booking(self.cfg, login, "singles", partners, courts, say,
+        r = asyncio.run(checks.test_booking(self.cfg, login, "singles", partners, courts, say,
                                             lambda q: yes(q, True)))
         say(f"  Test booking: {r}.")
 

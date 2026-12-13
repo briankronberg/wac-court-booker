@@ -8,6 +8,7 @@ import pytest
 from fakes import FakeClock, FakeSite, occurrence
 from test_book_now import one_off
 from test_run_group import CFG, cfg_from
+from wacbooker import booknow
 from wacbooker import partrun, runner, session
 from wacbooker.config import Config, Login
 from wacbooker.engine import SiteError
@@ -90,7 +91,7 @@ def test_book_now_says_when_the_browser_wont_start(monkeypatch):
     said = []
     clock = FakeClock(0.0)
     cfg = Config(logins=[LOGIN])
-    out = asyncio.run(runner.book_now(cfg, one_off(3, 18 * 60), said.append, clock))
+    out = asyncio.run(booknow.book_now(cfg, one_off(3, 18 * 60), said.append, clock))
     assert out == "not_booked" and said[-1] == "Not booked: the browser didn't start. Book on the club site."
 
 
@@ -118,3 +119,10 @@ def test_signed_in_without_a_browser_says_so(monkeypatch):
         raise AssertionError("never runs")
     assert asyncio.run(session.signed_in(Config(), LOGIN, print, said.append, fn, "x", False)) is False
     assert said[0].startswith("  The browser didn't start")
+
+
+def test_the_club_site_has_everything_the_page_interface_declares():
+    from wacbooker.site import ClubSite
+    declared = [n for n in dir(session.Page) if not n.startswith("_")] + ["member_name", "family"]
+    real = ClubSite("u", lambda: "x")
+    assert [n for n in declared if not hasattr(real, n)] == []

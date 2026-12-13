@@ -8,7 +8,7 @@ import traceback
 from datetime import date, datetime
 from typing import Any, Callable
 
-from . import clock, clubtime, config, mail, runner
+from . import booknow, checks, clock, clubtime, config, mail, people, views
 from .config import Login
 from .engine import SiteError
 from .webhttp import UserError, _log
@@ -111,34 +111,34 @@ class JobsMixin:
                 return ok
             return work
         if kind == "test-login":
-            return lambda: asyncio.run(runner.login_test(cfg, login, say)) is not None
+            return lambda: asyncio.run(checks.login_test(cfg, login, say)) is not None
         if kind == "buddies":
             def work():
-                names = asyncio.run(runner.buddy_list(cfg, login, say))
+                names = asyncio.run(people.buddy_list(cfg, login, say))
                 if names is not None:
                     say(f"Found {len(names)} people on your buddy list.")
                 return names is not None
             return work
         if kind == "family":
             def work():
-                fam = asyncio.run(runner.read_family(cfg, login, say))
+                fam = asyncio.run(people.read_family(cfg, login, say))
                 if fam is not None:
                     say(f"Family members: {names_text(fam)}." if fam else "No family members on this account.")
                 return fam is not None
             return work
         if kind == "new-login":
             def work():
-                if asyncio.run(runner.login_test(cfg, login, say)) is None:
+                if asyncio.run(checks.login_test(cfg, login, say)) is None:
                     say("Check the username and password, then add the login again.")
                     return False
-                names = asyncio.run(runner.buddy_list(cfg, login, say))
+                names = asyncio.run(people.buddy_list(cfg, login, say))
                 if names is not None:
                     say(f"Found {len(names)} people on your buddy list.")
                 return True
             return work
         if kind == "dry-run":
             b = self._booking(cfg, body.get("booking"))
-            return lambda: asyncio.run(runner.dry_run(cfg, b, say))
+            return lambda: asyncio.run(checks.dry_run(cfg, b, say))
         if kind == "test-booking":
             partner = " ".join(str(body.get("partner") or "").split())
             if not partner:
@@ -147,7 +147,7 @@ class JobsMixin:
             courts = b.courts if b else ["any"]
 
             def work():
-                r = asyncio.run(runner.test_booking(cfg, login, "singles", [partner], courts, say,
+                r = asyncio.run(checks.test_booking(cfg, login, "singles", [partner], courts, say,
                                                     lambda q: job.ask(q, True)))
                 return r in ("cancelled", "kept")
             return work
@@ -156,12 +156,12 @@ class JobsMixin:
             if errs:
                 raise UserError(" ".join(errs))
             b.name = config.auto_name(b.play, b.partners, None, b.date, b.time, [], b.machine)
-            why = runner.book_now_block(b, clubtime.now_central())
+            why = booknow.book_now_block(b, clubtime.now_central())
             if why:
                 raise UserError(f"Book Now isn't open yet: {why}.")
             if not body.get("confirmed"):
                 raise UserError("Confirm the booking first.")
-            return lambda: asyncio.run(runner.book_now(cfg, b, say)) == "booked"
+            return lambda: asyncio.run(booknow.book_now(cfg, b, say)) == "booked"
         if kind == "reservations":
             try:
                 frm, to = date.fromisoformat(str(body.get("from"))), date.fromisoformat(str(body.get("to")))
@@ -172,13 +172,13 @@ class JobsMixin:
             if (to - frm).days > 366:
                 raise UserError("Choose at most a year at a time.")
             family = bool(body.get("family"))
-            listed = self._live_work(job, cfg, login, lambda site: runner.reservations_on(site, frm, to, family, say))
+            listed = self._live_work(job, cfg, login, lambda site: views.reservations_on(site, frm, to, family, say))
 
             def work():
                 if not listed():
                     return False
                 if job.data.get("viewer"):
-                    runner.keep_member(login, type("Signed", (), {"member_name": job.data["viewer"]})())
+                    people.keep_member(login, type("Signed", (), {"member_name": job.data["viewer"]})())
                 self._host_logins(cfg, login, job.data["items"], say)
                 return True
             return work
@@ -203,14 +203,14 @@ class JobsMixin:
                 who = str((body.get("reservation") or {}).get("host") or "the family member who booked it")[:60]
                 raise UserError(f"Only {who} can cancel this one. Add their login to the app, "
                                 "or cancel it on the club site signed in as them.")
-            return self._live_work(job, cfg, login, lambda site: runner.cancel_on(site, r, say), retry=False)
+            return self._live_work(job, cfg, login, lambda site: views.cancel_on(site, r, say), retry=False)
         if kind in ("court-check", "calendar"):
             try:
                 day = date.fromisoformat(str(body.get("date")))
             except ValueError:
                 raise UserError("Choose the date first.")
             if kind == "calendar":
-                return self._live_work(job, cfg, login, lambda site: runner.calendar_on(site, day, say))
+                return self._live_work(job, cfg, login, lambda site: views.calendar_on(site, day, say))
             try:
                 start, length = int(body.get("time")), int(body.get("length") or 60)
             except (TypeError, ValueError):
@@ -220,7 +220,7 @@ class JobsMixin:
             machine = body.get("machine") or None
             if machine is not None and machine not in config.MACHINES:
                 raise UserError("Unknown ball machine.")
-            return self._live_work(job, cfg, login, lambda site: runner.court_check_on(
+            return self._live_work(job, cfg, login, lambda site: views.court_check_on(
                 site, day, start, lengths, courts, say, machine))
         raise UserError("Unknown check.")
 
@@ -231,11 +231,11 @@ class JobsMixin:
         own = login.nickname
         for it in items:
             # A host that couldn't be read: the login viewing is the best guess for its own list.
-            it["host_login"] = (runner.login_for_host(cfg, it.get("host", "")) if it.get("host")
+            it["host_login"] = (people.login_for_host(cfg, it.get("host", "")) if it.get("host")
                                 else own if it.get("mine") else None)
         if not any(not it["host_login"] and it.get("host") for it in items):
             return
-        saved = runner.load_buddies()
+        saved = people.load_buddies()
         for lg in cfg.logins:
             if lg.nickname == own or (saved.get(lg.nickname) or {}).get("member"):
                 continue
@@ -245,7 +245,7 @@ class JobsMixin:
                 continue
         for it in items:
             if not it["host_login"]:
-                it["host_login"] = runner.login_for_host(cfg, it.get("host", ""))
+                it["host_login"] = people.login_for_host(cfg, it.get("host", ""))
 
     def _live_work(self, job: Job, cfg: config.Config, login: Login, fn, retry: bool = True) -> Callable:
         """A job through the warm club session; its result goes to job.data."""

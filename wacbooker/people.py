@@ -71,7 +71,7 @@ async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
         log(f"opening the participants page with {slot.describe()} (not booking it)")
         await site.stage(slot)
         if site.family is None:
-            await site._note_family(15)
+            await site.note_family(15)
         try:
             await site.back_out()
             log("pressed Back; the cart is empty again")

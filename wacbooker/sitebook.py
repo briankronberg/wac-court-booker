@@ -90,9 +90,9 @@ class BookingMixin:
         self.last_fresh = time.time()
         self.log(f"staged {slot.describe()}")
         if self.family is None:  # once per session: a re-stage near W must stay fast
-            await self._note_family()
+            await self.note_family()
 
-    async def _note_family(self, wait: float = 5) -> None:
+    async def note_family(self, wait: float = 5) -> None:
         """Remember the family members the participants page lists (the only page
         on the club site that shows them). Never fails the caller."""
         try:

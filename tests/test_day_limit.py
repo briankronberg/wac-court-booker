@@ -2,6 +2,8 @@
 import asyncio
 from datetime import date
 
+from wacbooker import views
+from wacbooker import checks
 from wacbooker import session
 from wacbooker import engine, runner
 from wacbooker.engine import Engine, day_conflict
@@ -57,10 +59,10 @@ def test_unreadable_report_still_books():
 def test_validate_booking_warns_about_a_full_day():
     lines = []
     t = {**table(), "mine": [res(420, 510, "12/04/2026"), res(510, 600, "12/04/2026")]}
-    out = asyncio.run(runner.court_check_on(FakeApi(t), date(2026, 12, 4), 1080, [60], ["any"], lines.append))
+    out = asyncio.run(views.court_check_on(FakeApi(t), date(2026, 12, 4), 1080, [60], ["any"], lines.append))
     assert "club's limit" in out["conflict"] and lines[-1].startswith("But you already have 2 reservations")
     lines.clear()
-    out = asyncio.run(runner.court_check_on(FakeApi(table()), date(2026, 12, 4), 1080, [60], ["any"], lines.append))
+    out = asyncio.run(views.court_check_on(FakeApi(table()), date(2026, 12, 4), 1080, [60], ["any"], lines.append))
     assert out["conflict"] is None and not lines[-1].startswith("But")
 
 
@@ -99,7 +101,7 @@ def test_test_booking_skips_a_full_day(monkeypatch):
     async def start(cfg, login, log):
         return site
     monkeypatch.setattr(session, "start", start)
-    out = asyncio.run(runner.test_booking(None, None, "singles", [], ["any"], lambda m: None, lambda q: False))
+    out = asyncio.run(checks.test_booking(None, None, "singles", [], ["any"], lambda m: None, lambda q: False))
     assert out == "kept" and site.staged.date == d3
 
 

@@ -5,6 +5,8 @@ import asyncio
 from datetime import date, datetime, timedelta
 
 import wacbooker.creds as creds
+from wacbooker import guard
+from wacbooker import booknow
 from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler
@@ -111,10 +113,10 @@ def test_plan_blocker_earliest_free_before_play():
     now = clubtime.now_central()
     main = 18 * 60  # play at 6:00 PM
     # the top court has the full hour free: the guard is the hour before play, there
-    assert runner.plan_blocker(_avail({}), day, now, main, [5, 4, 3]) == (5, main - 60, 60)
+    assert guard.plan_blocker(_avail({}), day, now, main, [5, 4, 3]) == (5, main - 60, 60)
     # the top court has only half the hour free: the next court still has the full hour,
     # and the earlier start wins (the old rule: earliest of main−60 / main−30 that is free)
-    assert runner.plan_blocker(_avail({5: [(main - 60, 30)]}), day, now, main, [5, 4, 3]) == (4, main - 60, 60)
+    assert guard.plan_blocker(_avail({5: [(main - 60, 30)]}), day, now, main, [5, 4, 3]) == (4, main - 60, 60)
 
 
 def test_plan_blocker_falls_back_to_30_when_only_30_is_left():
@@ -122,7 +124,7 @@ def test_plan_blocker_falls_back_to_30_when_only_30_is_left():
     now = clubtime.now_central()
     main = 18 * 60
     # every court is taken at main−60; the top court frees at main−30
-    assert runner.plan_blocker(
+    assert guard.plan_blocker(
         _avail({5: [(main - 60, 30)], 4: [(main - 60, 60)], 3: [(main - 60, 60)]}),
         day, now, main, [5, 4, 3]) == (5, main - 30, 30)
 
@@ -131,11 +133,11 @@ def test_plan_blocker_none_when_nothing_is_free():
     day = date(2026, 12, 18)
     now = clubtime.now_central()
     main = 18 * 60
-    assert runner.plan_blocker(
+    assert guard.plan_blocker(
         _avail({5: [(main - 60, 60)], 4: [(main - 60, 60)], 3: [(main - 30, 30)]}),
         day, now, main, [5, 4, 3]) is None
     # play at 5:00 AM: an hour before is before the club opens — no guard
-    assert runner.plan_blocker(_avail({}), day, now, 5 * 60, [5, 4, 3]) is None
+    assert guard.plan_blocker(_avail({}), day, now, 5 * 60, [5, 4, 3]) is None
 
 
 def test_plan_blocker_only_guards_a_court_free_for_play():
@@ -143,18 +145,18 @@ def test_plan_blocker_only_guards_a_court_free_for_play():
     now = clubtime.now_central()
     main = 18 * 60
     # court 5 is taken when play starts: guarding it would protect nothing, so court 4
-    assert runner.plan_blocker(_avail({5: [(main, 30)]}), day, now, main, [5, 4, 3], 60) == (4, main - 60, 60)
+    assert guard.plan_blocker(_avail({5: [(main, 30)]}), day, now, main, [5, 4, 3], 60) == (4, main - 60, 60)
 
 
 def test_plan_blocker_avoids_prime_time_for_singles():
     now = clubtime.now_central()
     # Tuesday 8:00 PM: the guard would be 7:00-8:00 or 7:30-8:00 PM, both Prime Time for singles
     tue = date(2026, 12, 15)
-    assert runner.plan_blocker(_avail({}), tue, now, 20 * 60, [5, 4, 3], prime_weekday=1) is None
-    assert runner.plan_blocker(_avail({}), tue, now, 20 * 60, [5, 4, 3]) == (5, 19 * 60, 60)
+    assert guard.plan_blocker(_avail({}), tue, now, 20 * 60, [5, 4, 3], prime_weekday=1) is None
+    assert guard.plan_blocker(_avail({}), tue, now, 20 * 60, [5, 4, 3]) == (5, 19 * 60, 60)
     # Friday 10:30 AM: the guard would be 9:30-10:30 AM, inside Friday's Prime Time
     fri = date(2026, 12, 18)
-    assert runner.plan_blocker(_avail({}), fri, now, 10 * 60 + 30, [5, 4, 3], prime_weekday=4) is None
+    assert guard.plan_blocker(_avail({}), fri, now, 10 * 60 + 30, [5, 4, 3], prime_weekday=4) is None
 
 
 def _fake_sleep(monkeypatch, clock):
@@ -410,7 +412,7 @@ def test_book_now_skips_the_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     lg = cfg.login("me")
     assert lg is not None
-    out = asyncio.run(runner.book_now(cfg, b, lambda s: None, clock))
+    out = asyncio.run(booknow.book_now(cfg, b, lambda s: None, clock))
     assert out == "booked"
     assert [(s.start, s.length, s.court) for s in site.booked] == [(18 * 60, 60, 5)]
     assert site.cancelled == []

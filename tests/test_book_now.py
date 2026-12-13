@@ -3,6 +3,7 @@ import asyncio
 from datetime import timedelta
 
 from conftest import saved_rows
+from wacbooker import booknow
 from wacbooker import session
 from wacbooker import clubtime, config, runner, web
 
@@ -21,11 +22,11 @@ def one_off(days, minutes, play="doubles", partners=("Pat Lee", "Sam Ortiz", "Ki
 
 def test_block_reasons():
     now = clubtime.now_central()
-    assert runner.book_now_block(one_off(3, 18 * 60), now) is None                   # inside 169 h
-    assert "opens" in runner.book_now_block(one_off(9, 18 * 60), now)                # a week and more away
+    assert booknow.book_now_block(one_off(3, 18 * 60), now) is None                   # inside 169 h
+    assert "opens" in booknow.book_now_block(one_off(9, 18 * 60), now)                # a week and more away
     past = one_off(0, 5 * 60)
     if clubtime.slot_start(past.date, past.time) <= now:
-        assert "already started" in runner.book_now_block(past, now)
+        assert "already started" in booknow.book_now_block(past, now)
     # Prime Time singles open only 24 hours ahead: 3 days out isn't open yet.
     d = (now + timedelta(days=3)).date()
     while d.weekday() > 3:
@@ -33,7 +34,7 @@ def test_block_reasons():
     errs = []
     b = config.parse_booking({"name": "n", "login": "me", "play": "singles", "partners": ["Pat Lee"], "date": d.isoformat(),
                               "time": "6:00 PM", "length": 60, "courts": ["any"]}, 1, errs)
-    assert "opens" in runner.book_now_block(b, now)
+    assert "opens" in booknow.book_now_block(b, now)
 
 
 def test_book_now_books_straight_away(monkeypatch):
@@ -49,7 +50,7 @@ def test_book_now_books_straight_away(monkeypatch):
     monkeypatch.setattr(session, "start", start)
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     said = []
-    out = asyncio.run(runner.book_now(config.Config(logins=[config.Login("me", "x")]), one_off(3, 18 * 60), said.append, clock))
+    out = asyncio.run(booknow.book_now(config.Config(logins=[config.Login("me", "x")]), one_off(3, 18 * 60), said.append, clock))
     assert out == "booked" and len(site.booked) == 1 and "close" in site.calls and site.booked[0].court == 5
     row = saved_rows()[0]
     assert row["kind"] == "book-now" and row["status"] == "booked" and row["court"] == 5
@@ -76,7 +77,7 @@ def test_page_job_checks_first(srv, monkeypatch):  # noqa: F811
     async def fake(cfg, b, say, clock=None):
         ran.append((b.date.isoformat(), b.time, b.name))
         return "booked"
-    monkeypatch.setattr(runner, "book_now", fake)
+    monkeypatch.setattr(booknow, "book_now", fake)
     _, r = call(srv, "/api/job", {**body, "confirmed": True})
     j = wait_job(srv, r["job"]["id"])
     assert j["ok"] and ran and ran[0][:2] == (d3, 18 * 60)

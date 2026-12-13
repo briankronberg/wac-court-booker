@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from fakes import FakeClock, FakeSite, booking as fake_booking, occurrence
 from conftest import saved_rows
+from wacbooker import booknow
 from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, creds, results, runner
@@ -123,7 +124,7 @@ def test_book_now_books_a_group(tmp_path, monkeypatch):
         return s
 
     monkeypatch.setattr(session, "start", start)
-    out = asyncio.run(runner.book_now(cfg, b, said.append, clock=clock))
+    out = asyncio.run(booknow.book_now(cfg, b, said.append, clock=clock))
     assert out == "booked"
     bn = [(r.get("login"), r.get("court")) for r in saved_rows() if r["kind"] == "book-now"]
     assert sorted(bn) == [("me", 3), ("partner", 4)]
