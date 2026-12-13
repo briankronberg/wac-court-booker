@@ -297,25 +297,8 @@ def _as_date(v: Any, what: str, errs: list[str]) -> date | None:
         return None
 
 
-def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
-    if not isinstance(raw, dict):
-        errs.append(f"Booking {idx}: should be a set of 'key: value' lines.")
-        return None
-    name = str(raw.get("name") or "").strip()
-    label = f"Booking '{name}'" if name else f"Booking {idx}"
-    if not name:
-        errs.append(f"{label}: needs a name.")
-    known = {"name", "login", "play", "partners", "day", "date", "time", "length", "shorter_ok",
-             "courts", "skip", "active", "machine", "also", "then", "blocker"}
-    for k in raw:
-        if k not in known:
-            errs.append(f"{label}: '{k}' isn't a setting I know. Check the spelling.")
-    before = len(errs)
-
-    login = str(raw.get("login") or "").strip()
-    if not login:
-        errs.append(f"{label}: say which login books it (login: ...).")
-
+def _parse_play(raw: dict, label: str, errs: list[str]) -> tuple[str, str | None]:
+    """play, and the ball machine for play: machine."""
     play = str(raw.get("play") or "").strip().lower()
     if play in ("ball machine", "ball_machine", "ballmachine"):
         play = "machine"
@@ -328,7 +311,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
             errs.append(f"{label}: machine must be genie, regular or either, not '{raw.get('machine')}'.")
     elif raw.get("machine") is not None:
         errs.append(f"{label}: 'machine' is only for play: machine.")
+    return play, machine
 
+
+def _parse_partners(raw: dict, label: str, errs: list[str], play: str) -> list[str]:
+    """The booking login's partners, as many as the play needs."""
     partners_raw = raw.get("partners") or []
     if isinstance(partners_raw, str):
         partners_raw = [partners_raw]
@@ -341,7 +328,12 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
                     f"but {len(partners)} {'is' if len(partners) == 1 else 'are'} listed.")
     if len({p.lower() for p in partners}) != len(partners):
         errs.append(f"{label}: a partner is listed twice.")
+    return partners
 
+
+def _parse_also(raw: dict, label: str, errs: list[str], play: str, login: str,
+                partners: list[str]) -> list[Member]:
+    """The other logins of a coordinated booking, each with its partners."""
     also: list[Member] = []
     also_raw = raw.get("also") or []
     if isinstance(also_raw, dict):
@@ -375,7 +367,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
     people = [p.lower() for p in partners] + [p.lower() for m in also for p in m.partners]
     if len(set(people)) != len(people):
         errs.append(f"{label}: someone is a partner for two logins. Each person can be on one court only.")
+    return also
 
+
+def _parse_when(raw: dict, label: str, errs: list[str]) -> tuple[int | None, date | None]:
+    """The weekday of a weekly booking, or the date of a one-off."""
     day = one_off = None
     if raw.get("day") is not None and raw.get("date") is not None:
         errs.append(f"{label}: use either day (weekly) or date (one-off), not both.")
@@ -388,7 +384,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
         one_off = _as_date(raw["date"], label, errs)
     else:
         errs.append(f"{label}: needs a day (weekly, e.g. day: Tuesday) or a date (one-off).")
+    return day, one_off
 
+
+def _parse_time(raw: dict, label: str, errs: list[str]) -> int:
+    """The start time, in minutes after midnight, on the hour or half hour."""
     minutes = 0
     try:
         minutes = clubtime.parse_time(raw.get("time", ""))
@@ -396,7 +396,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
             errs.append(f"{label}: courts start on the hour or half hour, not {raw.get('time')}.")
     except ValueError as e:
         errs.append(f"{label}: {e}.")
+    return minutes
 
+
+def _parse_length(raw: dict, label: str, errs: list[str]) -> int:
+    """The length in minutes: 30, 60 or 90."""
     length = raw.get("length")
     try:
         length = int(length)
@@ -405,11 +409,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
     if length not in LENGTHS:
         errs.append(f"{label}: length must be 30, 60 or 90 (minutes), not '{raw.get('length')}'.")
         length = 60
+    return length
 
-    shorter_ok = _as_bool(raw.get("shorter_ok", False), f"{label}: shorter_ok", errs)
-    active = _as_bool(raw.get("active", True), f"{label}: active", errs)
-    blocker = _as_bool(raw.get("blocker", False), f"{label}: blocker", errs)
 
+def _parse_then(raw: dict, label: str, errs: list[str]) -> int:
+    """The second session's length, or 0 for none."""
     then = raw.get("then", 0)
     if then is None:
         then = 0
@@ -421,7 +425,11 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
         errs.append(f"{label}: 'then' is 30, 60 or 90 minutes right after the first session "
                     f"(leave it out to turn it off), not '{raw.get('then')}'.")
         then = 0
+    return then
 
+
+def _parse_courts(raw: dict, label: str, errs: list[str], play: str) -> list[Any]:
+    """The courts in preference order, with 'any' only last."""
     courts_raw = raw.get("courts")
     if isinstance(courts_raw, (str, int)):
         courts_raw = [courts_raw]
@@ -450,27 +458,37 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
                 errs.append(f"{label}: court {n} is listed twice.")
             else:
                 courts.append(n)
+    return courts
 
+
+def _parse_skip(raw: dict, label: str, errs: list[str]) -> list[date]:
+    """Dates to skip."""
     skip_raw = raw.get("skip") or []
     if not isinstance(skip_raw, list):
         skip_raw = [skip_raw]
     skip = [d for d in (_as_date(s, f"{label} skip", errs) for s in skip_raw) if d]
+    return skip
 
-    if then:
-        if minutes + length + then >= 1440:
-            errs.append(f"{label}: with a second session, the booking would run past midnight. "
-                        f"Pick an earlier time or a shorter session.")
-        weekday = day if day is not None else (one_off.weekday() if one_off else None)
-        if weekday is not None and play in ("singles", "machine"):
-            for start, ln, which in ((minutes, length, "the first session"),
-                                     (minutes + length, then, "the second session")):
-                if len(clubtime.split_prime(weekday, start, ln)) > 1:
-                    errs.append(f"{label}: {which} would run into Prime Time, and back-to-back "
-                                f"sessions can't be split. Pick a time that stays out of Prime Time.")
 
-    if len(errs) > before:
-        return None
+def _check_then(label: str, errs: list[str], play: str, day: int | None, one_off: date | None,
+                minutes: int, length: int, then: int) -> None:
+    """A second session must end before midnight and, for singles and ball machines, stay
+    out of Prime Time."""
+    if minutes + length + then >= 1440:
+        errs.append(f"{label}: with a second session, the booking would run past midnight. "
+                    f"Pick an earlier time or a shorter session.")
     weekday = day if day is not None else (one_off.weekday() if one_off else None)
+    if weekday is not None and play in ("singles", "machine"):
+        for start, ln, which in ((minutes, length, "the first session"),
+                                 (minutes + length, then, "the second session")):
+            if len(clubtime.split_prime(weekday, start, ln)) > 1:
+                errs.append(f"{label}: {which} would run into Prime Time, and back-to-back "
+                            f"sessions can't be split. Pick a time that stays out of Prime Time.")
+
+
+def _check_blocker(label: str, errs: list[str], play: str, weekday: int | None, minutes: int,
+                  length: int, blocker: bool) -> bool:
+    """Whether the blocker can stay on: not for ball machines, nor for a Prime Time start."""
     if blocker and play == "machine":
         errs.append(f"{label}: a blocker is for courts, not ball machines; take 'blocker' out.")
         blocker = False
@@ -480,6 +498,46 @@ def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
                     f"{clubtime.fmt_time(minutes)} books 24 hours ahead, not a week ahead. "
                     "Choose a time outside Prime Time, or turn the blocker off.")
         blocker = False
+    return blocker
+
+
+def parse_booking(raw: Any, idx: int, errs: list[str]) -> Booking | None:
+    if not isinstance(raw, dict):
+        errs.append(f"Booking {idx}: should be a set of 'key: value' lines.")
+        return None
+    name = str(raw.get("name") or "").strip()
+    label = f"Booking '{name}'" if name else f"Booking {idx}"
+    if not name:
+        errs.append(f"{label}: needs a name.")
+    known = {"name", "login", "play", "partners", "day", "date", "time", "length", "shorter_ok",
+             "courts", "skip", "active", "machine", "also", "then", "blocker"}
+    for k in raw:
+        if k not in known:
+            errs.append(f"{label}: '{k}' isn't a setting I know. Check the spelling.")
+    before = len(errs)
+
+    login = str(raw.get("login") or "").strip()
+    if not login:
+        errs.append(f"{label}: say which login books it (login: ...).")
+    play, machine = _parse_play(raw, label, errs)
+    partners = _parse_partners(raw, label, errs, play)
+    also = _parse_also(raw, label, errs, play, login, partners)
+    day, one_off = _parse_when(raw, label, errs)
+    minutes = _parse_time(raw, label, errs)
+    length = _parse_length(raw, label, errs)
+    shorter_ok = _as_bool(raw.get("shorter_ok", False), f"{label}: shorter_ok", errs)
+    active = _as_bool(raw.get("active", True), f"{label}: active", errs)
+    blocker = _as_bool(raw.get("blocker", False), f"{label}: blocker", errs)
+    then = _parse_then(raw, label, errs)
+    courts = _parse_courts(raw, label, errs, play)
+    skip = _parse_skip(raw, label, errs)
+    if then:
+        _check_then(label, errs, play, day, one_off, minutes, length, then)
+
+    if len(errs) > before:
+        return None
+    weekday = day if day is not None else (one_off.weekday() if one_off else None)
+    blocker = _check_blocker(label, errs, play, weekday, minutes, length, blocker)
     if len(errs) > before:
         return None
     return Booking(name=name, login=login, play=play, partners=partners, time=minutes,
