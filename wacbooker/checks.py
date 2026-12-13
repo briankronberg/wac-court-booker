@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from . import clubtime, notify, results, session
-from .config import Booking, Config, Login
+from .config import Booking, Config, Login, PartKey
 from .engine import CONFIRMED, NOT_READY, UNKNOWN, SiteError, Slot, day_conflict
 
 Say = Callable[[str], None]
@@ -35,10 +35,10 @@ async def dry_run(cfg: Config, b: Booking, say: Say) -> bool:
     """Read-only: open the next target day's grid and say what would be booked."""
     log = notify.tagged(f"dry run {b.name}")
     if b.prime_kind == "split":
-        p = next((x for x in b.parts if x.key == "prime"), None)
+        p = b.find_part(PartKey.PRIME)
         if p is not None:
             say(f"  Checking the regular part. The Prime Time part ({clubtime.fmt_span(p.time, p.length)}) books 24 hours ahead.")
-    b = b.for_part("main")
+    b = b.for_part(PartKey.MAIN)
     nxt = b.next_runs(clubtime.now_central(), 1)
     if not nxt:
         say("  This booking has no future date to check.")

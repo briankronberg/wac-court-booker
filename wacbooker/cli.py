@@ -12,6 +12,7 @@ from . import APP_NAME, __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from .config import PartKey  # here, so --home is read before anything else loads
     p = argparse.ArgumentParser(prog="wac-booker", description=f"{APP_NAME} {__version__}")
     p.add_argument("--home", help="use this folder instead of %%LOCALAPPDATA%%\\WAC Court Booker")
     sub = p.add_subparsers(dest="cmd")
@@ -22,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("setup", help="first-run setup wizard")
     r = sub.add_parser("run", help="run one booking now (what the scheduled task does)")
     r.add_argument("--booking", required=True)
-    r.add_argument("--part", choices=("main", "prime", "next", "blocker"), default="main",
+    r.add_argument("--part", choices=[k.value for k in PartKey], default=PartKey.MAIN.value,
                    help="prime: the Prime Time part of a split singles booking; next: the second "
                         "session right after; blocker: the guard slot before the start")
     sub.add_parser("check", help="check bookings.yaml and list next run times")

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from . import clubtime
-from .config import Booking
+from .config import Booking, PartKey
 
 
 def md(d: date) -> str:
@@ -45,11 +45,11 @@ def prime_note(b: Booking) -> dict | None:
     if kind == "all":
         return {"kind": "all", "text": f"Prime Time: the club opens {what} only 24 hours "
                                        "ahead, so the app books it then, not a week ahead."}
-    prime = next((p for p in b.parts if p.key == "prime"), None)
+    prime = b.find_part(PartKey.PRIME)
     if prime is None:  # a second session next to a Prime Time session: the session itself books 24 hours ahead
         return {"kind": "all", "text": f"Prime Time: the club opens {what} only 24 hours "
                                        "ahead, so the app books it then, not a week ahead."}
-    main = b.part("main")
+    main = b.part(PartKey.MAIN)
     return {"kind": "split", "text": (
         f"{span_text(prime.time, prime.length)} is Prime Time, when the club opens {what} only "
         f"24 hours ahead. So the app books this in two parts: {span_text(main.time, main.length)} a week "
@@ -81,7 +81,7 @@ def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict 
         "prime": prime_note(b),
     }
     runs = []
-    prime = next((p for p in b.parts if p.key == "prime"), None)
+    prime = b.find_part(PartKey.PRIME)
     split = prime is not None
     for o in b.next_runs(now - clubtime.LATE_OK, 2):
         on = o.run_at - timedelta(minutes=60) if b.blocker else o.run_at
@@ -90,7 +90,7 @@ def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict 
             pc = f"{md(on.date())}, {pc}"
         r = {"plays": when_text(clubtime.slot_start(o.day, b.time)), "books": when_text(o.window), "pc_on": pc}
         if split:
-            main, prime = b.part("main"), b.part("prime")
+            main, prime = b.part(PartKey.MAIN), b.part(PartKey.PRIME)
             pw = clubtime.window_open(clubtime.slot_start(o.day, prime.time), prime.lead)
             r["books"] = f"{span_text(main.time, main.length)} on {when_text(o.window)}"
             r["books_prime"] = f"{span_text(prime.time, prime.length)} on {when_text(pw)}"

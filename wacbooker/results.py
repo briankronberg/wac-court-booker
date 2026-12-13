@@ -11,9 +11,10 @@ import json
 from datetime import date, datetime
 
 from . import paths
+from .config import PartKey
 
 # Parts as saved in the file. The guard slot keeps its older name "blocker" on disk.
-MAIN, PRIME, NEXT, GUARD = "main", "prime", "next", "blocker"
+MAIN, PRIME, NEXT, GUARD = PartKey.MAIN, PartKey.PRIME, PartKey.NEXT, PartKey.GUARD
 GUARD_CANCEL = "blocker-cancel"            # the guard slot's cancel (or keep) after the outcome
 GUARD_NOT_STARTED = "blocker-not-started"  # the guard run couldn't start
 

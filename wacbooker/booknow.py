@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Callable
 
 from . import clubtime, notify, partrun, results
-from .config import Booking, Config
+from .config import Booking, Config, PartKey
 from .engine import RealClock
 
 Say = Callable[[str], None]
@@ -17,9 +17,9 @@ def book_now_block(b: Booking, now: datetime) -> str | None:
     """Why a one-off booking can't be booked right now, or None: every part's booking
     window must be open and the time still ahead."""
     for p in b.parts:
-        if p.key == "next":
+        if p.key == PartKey.NEXT:
             continue  # the second session defers instead of blocking: its window is checked at booking
-        if p.key == "blocker":
+        if p.key == PartKey.GUARD:
             continue  # Book Now doesn't book the guard slot: once play opens, it protects nothing
         st = clubtime.slot_start(b.date, p.time)
         when = f"{clubtime.fmt_span(p.time, p.length)} on {b.date:%a} {b.date.month}/{b.date.day}"
@@ -46,7 +46,7 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         return "not_booked"
     # Book Now books only the play itself: once its window is open, every slot that
     # starts earlier is open too, so a guard slot would protect nothing.
-    parts = [p for p in b.parts if p.key != "blocker"]
+    parts = [p for p in b.parts if p.key != PartKey.GUARD]
     statuses: list[str] = []
     first_courts = None
     deferred = 0
@@ -54,13 +54,13 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         pb = b.for_part(p.key)
         st = clubtime.slot_start(b.date, p.time)
         w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now: the window is open
-        if p.key == "prime":
+        if p.key == PartKey.PRIME:
             if not first_courts or len(first_courts) < len(b.members):
                 say("Not booked: the Prime Time part needs the first part booked first.")
                 break
             if "any" not in pb.courts:
                 pb.courts.append("any")
-        elif p.key == "next":
+        elif p.key == PartKey.NEXT:
             wo = clubtime.window_open(st, p.lead)
             if wo > w:
                 say(f"second session {clubtime.fmt_span(p.time, p.length)} on {b.date:%a %b} {b.date.day}: the club "
@@ -77,7 +77,7 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         statuses.extend(r.status for r in out.values())
         first_courts = {l: r.slot.court for l, r in out.items() if r.booked and r.slot} or None
         if not all(r.booked for r in out.values()):
-            if p.key == "next" or not any(q.key == "next" for q in parts):
+            if p.key == PartKey.NEXT or not any(q.key == PartKey.NEXT for q in parts):
                 break
             # a first part that didn't book doesn't stop the second session:
             # playing it alone is still play

@@ -10,6 +10,7 @@ import io
 import os
 import re
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -82,12 +83,32 @@ class Login:
     username: str
 
 
+class PartKey(StrEnum):
+    """Which part of a booking a run books. The value is what's saved in results and
+    passed as --part; the guard slot keeps its older name "blocker" there."""
+    MAIN = "main"
+    PRIME = "prime"
+    NEXT = "next"
+    GUARD = "blocker"
+
+    @property
+    def label(self) -> str:
+        """Added to log lines and notification titles."""
+        return {"prime": " (Prime Time part)", "next": " (second session)", "blocker": " (guard slot)"}.get(self, "")
+
+    @property
+    def task_suffix(self) -> str:
+        """Added to the scheduled task's name (and the guard run's lock). Existing tasks
+        carry these names, so they don't change."""
+        return " (blocker)" if self is PartKey.GUARD else self.label
+
+
 @dataclass(frozen=True)
 class Part:
     """What one scheduled run books. Most bookings are one part ("main"). A singles
     booking that runs into or out of Prime Time is two: the regular hours ("main",
     1 week and 1 hour ahead) and the Prime Time hours ("prime", 24 hours ahead)."""
-    key: str
+    key: PartKey
     time: int
     length: int
     prime: bool
@@ -168,7 +189,7 @@ class Booking:
     def reservations(self) -> int:
         """How many reservations each login gets on the day (the club allows 2).
         A blocker is a guard slot cancelled in the same session, so it doesn't count."""
-        return sum(1 for p in self.parts if p.key != "blocker")
+        return sum(1 for p in self.parts if p.key != PartKey.GUARD)
 
     @property
     def weekday(self) -> int | None:
@@ -180,23 +201,23 @@ class Booking:
         A blocker is one more part ("blocker"), the hour before the main part's start.
         A second session (`then`) is one more part ("next"), right after the first."""
         if self.play not in ("singles", "machine") or self.weekday is None:
-            out = [Part("main", self.time, self.length, False)]
+            out = [Part(PartKey.MAIN, self.time, self.length, False)]
         else:
             pieces = clubtime.split_prime(self.weekday, self.time, self.length)
             if len(pieces) == 1:
-                out = [Part("main", self.time, self.length, pieces[0].prime)]
+                out = [Part(PartKey.MAIN, self.time, self.length, pieces[0].prime)]
             else:
                 regular = next(p for p in pieces if not p.prime)
                 prime = next(p for p in pieces if p.prime)
-                out = [Part("main", regular.start, regular.length, False),
-                       Part("prime", prime.start, prime.length, True)]
+                out = [Part(PartKey.MAIN, regular.start, regular.length, False),
+                       Part(PartKey.PRIME, prime.start, prime.length, True)]
         if self.blocker and not out[0].prime:
-            out.insert(0, Part("blocker", out[0].time - 60, 60, False))
+            out.insert(0, Part(PartKey.GUARD, out[0].time - 60, 60, False))
         if self.then:
             prime = False
             if self.play in ("singles", "machine") and self.weekday is not None:
                 prime = clubtime.split_prime(self.weekday, self.end, self.then)[0].prime
-            out.append(Part("next", self.end, self.then, prime))
+            out.append(Part(PartKey.NEXT, self.end, self.then, prime))
         return out
 
     @property
@@ -209,8 +230,12 @@ class Booking:
             return "split"
         return "none"
 
-    def part(self, key: str = "main") -> Part:
+    def part(self, key: str = PartKey.MAIN) -> Part:
         return next(p for p in self.parts if p.key == key)
+
+    def find_part(self, key: str) -> Part | None:
+        """The part, or None when this booking hasn't got one."""
+        return next((p for p in self.parts if p.key == key), None)
 
     def for_part(self, key: str = "main") -> "Booking":
         """This booking cut down to one part, for the engine."""

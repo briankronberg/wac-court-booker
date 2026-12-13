@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from . import clubtime, config, notify, partrun, results, session
 from . import site as site_mod
-from .config import Booking, Config
+from .config import Booking, Config, PartKey
 from .engine import Engine, SiteError, Slot
 from .views import past_cut
 
@@ -77,8 +77,8 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
     if wait > 0:
         log(f"waiting {wait / 60:.0f} min until 15 minutes before the window")
         await asyncio.sleep(wait)
-    main = b.part("main")
-    main_length = min(b.for_part("main").lengths)
+    main = b.part(PartKey.MAIN)
+    main_length = min(b.for_part(PartKey.MAIN).lengths)
     date_s = occ.day.strftime("%m/%d/%Y")
     claimed: list[int] = []
 
@@ -118,7 +118,7 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
                 return res
             court, start, length = plan
             claimed.append(court)
-            gb = replace(b.for_member(m).for_part("main"), time=start, length=length, courts=[court],
+            gb = replace(b.for_member(m).for_part(PartKey.MAIN), time=start, length=length, courts=[court],
                          shorter_ok=False, then=0, blocker=False)
             st = clubtime.slot_start(occ.day, start)
             gocc = clubtime.Occurrence(occ.day, st, clubtime.window_open(st))
@@ -170,7 +170,7 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
     crashed), cancel it here so it's never left on the club site. A guard the main
     run kept on purpose (its outcome was unknown) is left alone; a failed cancel is
     tried again."""
-    main = b.part("main")
+    main = b.part(PartKey.MAIN)
     w_main = clubtime.window_open(clubtime.slot_start(occ.day, main.time), main.lead)
     wait = (w_main + BACKSTOP_AFTER - clubtime.now_central()).total_seconds()
     if wait > 0:

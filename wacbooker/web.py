@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from . import APP_NAME, __version__, clubtime, config, creds, live, mail, notify, paths, results, runner, scheduler
 from . import site as site_mod
-from .config import Booking, Login
+from .config import Booking, Login, PartKey
 # The HTTP handler, the jobs and the plain-words views live in webhttp, webjobs and
 # webviews; their names stay importable from here.
 from .webhttp import CALENDAR_PAGE, PAGE, UserError, _log, make_handler  # noqa: F401
@@ -87,9 +87,9 @@ class WebApp(JobsMixin):
             "errors": cfg.errors, "warnings": cfg.warnings, "config_file": str(paths.config_file()),
             "logins": logins,
             "bookings": [booking_view(b, now, tasks.get(scheduler.task_name(b.name)),
-                                      tasks.get(scheduler.task_name(b.name, "prime")),
-                                      tasks.get(scheduler.task_name(b.name, "next")),
-                                      tasks.get(scheduler.task_name(b.name, "blocker"))) for b in cfg.bookings],
+                                      tasks.get(scheduler.task_name(b.name, PartKey.PRIME)),
+                                      tasks.get(scheduler.task_name(b.name, PartKey.NEXT)),
+                                      tasks.get(scheduler.task_name(b.name, PartKey.GUARD))) for b in cfg.bookings],
             "prime_time": {"text": clubtime.PRIME_TEXT,
                            "spans": [[list(days), a, z] for days, a, z in clubtime.PRIME_TIME]},
             "settings": {"browser": cfg.browser, "show_window": cfg.show_window,
