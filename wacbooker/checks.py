@@ -144,7 +144,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
             if exists is None:
                 say("  The club site didn't answer and its reservation list wouldn't load. "
                     "Check your reservations on the club site.")
-                results.record("test", "test booking", "unsure", slot.describe())
+                results.test_booking("unsure", slot.describe())
                 return "unsure"
             outcome = CONFIRMED if exists else None
         if outcome != CONFIRMED:
@@ -154,12 +154,12 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
                     await site.back_out()
             except SiteError:
                 pass
-            results.record("test", "test booking", "not_booked", slot.describe())
+            results.test_booking("not_booked", slot.describe())
             return "not_booked"
         exists = await site.reservation_exists(slot)
         say(f"  Booked {slot.describe()}." +
             (" It shows in your reservation report." if exists else ""))
-        results.record("test", "test booking", "booked", slot.describe())
+        results.test_booking("booked", slot.describe())
         ask("  Check it on the club site or app. Do you see it?")
         if not ask("  Cancel this test booking now? (It's more than 24 hours away, so it's free.)"):
             say("  Kept. Cancel it yourself on the club site if you change your mind.")
@@ -168,7 +168,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
         gone = await site.reservation_exists(slot)
         if gone is False:
             say("  Cancelled, and it's gone from your reservation report.")
-            results.record("test", "test booking", "cancelled", slot.describe())
+            results.test_booking("cancelled", slot.describe())
             return "cancelled"
         say("  The cancel went through, but I couldn't confirm it's gone. Check the club site.")
         return "unsure"
@@ -177,14 +177,14 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
             import traceback
             log("unexpected error:\n" + traceback.format_exc())
         say(f"  Test booking stopped: {e}. Check your reservations on the club site.")
-        results.record("test", "test booking", "unsure", str(e))
+        results.test_booking("unsure", str(e))
         return "unsure"
     except Exception as e:  # noqa: BLE001 - never crash the wizard; keep the details
         import traceback
         log("unexpected error:\n" + traceback.format_exc())
         say(f"  Test booking stopped by an unexpected error ({type(e).__name__}: {str(e)[:200]}). "
             "Check your reservations on the club site; the log has the details.")
-        results.record("test", "test booking", "unsure", f"{type(e).__name__}: {e}")
+        results.test_booking("unsure", f"{type(e).__name__}: {e}")
         return "unsure"
     finally:
         runner.keep_family(login, site)

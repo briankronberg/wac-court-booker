@@ -136,10 +136,10 @@ def test_weekly_trigger_that_fires_after_its_week_already_ran_stays_quiet(tmp_pa
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     from wacbooker import results, runner
     d = date(2027, 3, 20)
-    assert not runner.already_ran("Sat", d, "main")
-    results.record("run", "Sat", "booked", "Booked", part="main", day=d.isoformat())
-    assert runner.already_ran("Sat", d, "main")
-    assert not runner.already_ran("Sat", d, "next")
+    assert not results.already_ran("Sat", d, "main")
+    results.outcome("Sat", d, "main", "booked", "Booked")
+    assert results.already_ran("Sat", d, "main")
+    assert not results.already_ran("Sat", d, "next")
 
 
 def _sync_spy(monkeypatch, tasks):

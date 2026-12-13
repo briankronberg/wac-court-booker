@@ -117,8 +117,8 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
 def test_prime_part_follows_the_first_part(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     day = date(2026, 12, 7)
-    assert runner.main_part_court("b", day, "me", "me") is None
-    results.record("run", "b", "booked", "Booked", part="main", day=day.isoformat(), court=4)
-    assert runner.main_part_court("b", day, "me", "me") == 4
-    results.record("run", "b", "not_booked", "Not booked", part="main", day=(day + timedelta(days=7)).isoformat())
-    assert runner.main_part_court("b", day + timedelta(days=7), "me", "me") is None
+    assert results.first_part_court("b", day, "me", "me") is None
+    results.outcome("b", day, "main", "booked", "Booked", court=4)
+    assert results.first_part_court("b", day, "me", "me") == 4
+    results.outcome("b", day + timedelta(days=7), "main", "not_booked", "Not booked")
+    assert results.first_part_court("b", day + timedelta(days=7), "me", "me") is None

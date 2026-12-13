@@ -3,6 +3,7 @@ import asyncio
 from datetime import date, timedelta
 
 from fakes import FakeClock, FakeSite, booking as fake_booking, occurrence
+from conftest import saved_rows
 from wacbooker import clubtime, config, creds, results, runner
 from wacbooker.config import Member
 from wacbooker.engine import RunResult, Slot
@@ -63,19 +64,18 @@ def test_run_group_books_different_side_by_side_courts(tmp_path, monkeypatch):
 def test_main_part_court_belongs_to_a_login(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     d = date(2026, 12, 15)
-    results.record("run", "g", "booked", "x", part="main", day=d.isoformat(), login="me", court=3)
-    results.record("run", "g", "booked", "x", part="main", day=d.isoformat(), login="partner", court=4)
-    assert runner.main_part_court("g", d, "me", "me") == 3
-    assert runner.main_part_court("g", d, "partner", "me") == 4
+    results.outcome("g", d, "main", "booked", "x", login="me", court=3)
+    results.outcome("g", d, "main", "booked", "x", login="partner", court=4)
+    assert results.first_part_court("g", d, "me", "me") == 3
+    assert results.first_part_court("g", d, "partner", "me") == 4
     # records written before coordinated logins existed have no login: they are the booking's own
-    results.record("run", "old", "booked", "x", part="main", day=d.isoformat(), court=5)
-    assert runner.main_part_court("old", d, "me", "me") == 5
-    assert runner.main_part_court("old", d, "partner", "me") is None
+    results.outcome("old", d, "main", "booked", "x", court=5)
+    assert results.first_part_court("old", d, "me", "me") == 5
+    assert results.first_part_court("old", d, "partner", "me") is None
 
 
 def test_finish_group_records_each_member_and_toasts_once(monkeypatch):
-    recs, toasts = [], []
-    monkeypatch.setattr("wacbooker.results.record", lambda *a, **k: recs.append((a, k)))
+    toasts = []
     monkeypatch.setattr("wacbooker.notify.toast", lambda t, m: toasts.append((t, m)))
     b = fake_booking(also=[Member("partner", ["Andrea Kronberg", "Dan Ford", "Eli Grant"])])
     occ = occurrence()
@@ -85,8 +85,9 @@ def test_finish_group_records_each_member_and_toasts_once(monkeypatch):
     }
     rc = runner._finish_group(b, "main", occ, out, lambda m: None)
     assert rc == 0
-    assert [(a[0], a[1], k.get("login"), k.get("part")) for a, k in recs] == [
-        ("run", "Tue doubles", "me", "main"), ("run", "Tue doubles", "partner", "main")]
+    assert [(r["kind"], r["booking"], r["login"], r["part"], r["court"]) for r in saved_rows()] == [
+        ("run", "Tue doubles", "me", "main", 3), ("run", "Tue doubles", "partner", "main", 4)]
+    assert results.first_part_court("Tue doubles", occ.day, "partner", "me") == 4
     assert toasts == [("Booked", "Ct 3 for me \u00b7 Ct 4 for partner")]
 
 
@@ -94,17 +95,17 @@ def test_run_booking_group_needs_every_members_password(tmp_path, monkeypatch):
     cfg = cfg_from(tmp_path, CFG)
     b = cfg.booking("Tuesday together")
     b.due = lambda now, part="main": occurrence()
-    recs, toasts = [], []
-    monkeypatch.setattr("wacbooker.results.record", lambda *a, **k: recs.append((a, k)))
+    toasts = []
     monkeypatch.setattr("wacbooker.notify.toast", lambda t, m: toasts.append((t, m)))
     monkeypatch.setattr(creds, "has_password", lambda u: False)
     monkeypatch.setattr("wacbooker.config.load", lambda *a, **k: (None, cfg))
     rc = runner.run_booking("Tuesday together")
     assert rc == 1
     assert any("partner" in m and "no saved password" in m for _, m in toasts)
-    assert recs and recs[0][0][2] == "not_booked"
-    # carries its day and part, so a second trigger for the same window stays quiet
-    assert recs[0][1] == {"part": "main", "day": occurrence().day.isoformat()}
+    assert [(r["status"], r["part"], r["day"]) for r in saved_rows()] == [
+        ("not_booked", "main", occurrence().day.isoformat())]
+    # a second trigger for the same window sees it and stays quiet
+    assert results.already_ran("Tuesday together", occurrence().day, "main")
 
 
 def test_book_now_books_a_group(tmp_path, monkeypatch):
@@ -112,8 +113,7 @@ def test_book_now_books_a_group(tmp_path, monkeypatch):
     cfg = cfg_from(tmp_path, CFG.replace("day: Tuesday", f"date: {day.isoformat()}"))
     b = cfg.booking("Tuesday together")
     clock = FakeClock(0.0)
-    sites, recs, toasts, said = [], [], [], []
-    monkeypatch.setattr("wacbooker.results.record", lambda *a, **k: recs.append((a, k)))
+    sites, toasts, said = [], [], []
     monkeypatch.setattr("wacbooker.notify.toast", lambda t, m: toasts.append((t, m)))
 
     async def start(c, lg, log):
@@ -125,7 +125,7 @@ def test_book_now_books_a_group(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "keep_family", lambda lg, s: None)
     out = asyncio.run(runner.book_now(cfg, b, cfg.login("me"), said.append, clock=clock))
     assert out == "booked"
-    bn = [(k.get("login"), k.get("court")) for a, k in recs if a[0] == "book-now"]
+    bn = [(r.get("login"), r.get("court")) for r in saved_rows() if r["kind"] == "book-now"]
     assert sorted(bn) == [("me", 3), ("partner", 4)]
     assert [m for m in said if m.startswith("Booked:")]  # one plain message per member
     assert toasts and toasts[0][0] == "Booked"

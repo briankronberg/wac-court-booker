@@ -3,6 +3,7 @@ one more task, the first part's court first, and it still books if the first par
 import asyncio
 from datetime import date, datetime, timedelta
 
+from conftest import saved_rows
 from wacbooker import clubtime, config, runner, scheduler, web
 from fakes import FakeClock, FakeSite
 from test_web import add_login, call, srv  # noqa: F401  (fixture)
@@ -214,7 +215,6 @@ def _book_now_setup(monkeypatch, open_courts=None):
         return site
     monkeypatch.setattr(runner, "start_site", start)
     monkeypatch.setattr(runner, "keep_family", lambda *a: None)
-    monkeypatch.setattr(runner.results, "record", lambda *a, **k: None)
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     return clock, site
 
@@ -463,5 +463,5 @@ def test_a_run_that_cannot_start_says_so(tmp_path, monkeypatch):
         assert runner.run_booking("b", "next") == 1
     assert ran == []
     assert toasts[-1][0] == "Not booked" and "already" in toasts[-1][1], toasts
-    last = runner.results.recent(5)[-1]
+    last = saved_rows()[-1]
     assert last["part"] == "next" and last["status"] == "not_booked", last

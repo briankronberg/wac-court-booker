@@ -84,9 +84,7 @@ async def book_now(cfg: Config, b: Booking, login: Login, say: Say, clock=None) 
             if res.status == "not_booked":
                 await site.release()
             say(res.message)
-            results.record("book-now", b.name, res.status, res.message, part=p.key, day=b.date.isoformat(),
-                           court=res.slot.court if res.slot else None, slot=res.slot.describe() if res.slot else "",
-                           attempts=len(res.attempts))
+            results.attempt(b.name, b.date, p.key, res, kind="book-now")
             notify.toast({"booked": "Booked", "unsure": "Check your bookings"}.get(res.status, "Not booked"), res.message)
             statuses.append(res.status)
             if not res.booked:
@@ -132,9 +130,7 @@ async def _book_now_group(cfg: Config, b: Booking, say, clk, log) -> str:
         for m in b.members:
             r = out[m.login]
             say(r.message)
-            results.record("book-now", b.name, r.status, r.message, part=p.key, day=b.date.isoformat(),
-                           login=m.login, court=r.slot.court if r.slot else None,
-                           slot=r.slot.describe() if r.slot else "", attempts=len(r.attempts))
+            results.attempt(b.name, b.date, p.key, r, login=m.login, kind="book-now")
         statuses.extend(r.status for r in out.values())
         if all(r.status == "booked" for r in out.values()):
             first_courts = {m.login: out[m.login].slot.court for m in b.members}

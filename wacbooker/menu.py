@@ -568,7 +568,7 @@ class App:
 
     # ------------------------------------------------------------ 9 results
     def show_results(self) -> None:
-        rows = results.recent(15)
+        rows = results.shown(15)[0]
         if not rows:
             say("\nNo runs yet.")
         for r in rows:

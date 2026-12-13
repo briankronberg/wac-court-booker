@@ -11,3 +11,20 @@ from wacbooker import web  # noqa: E402
 # only point guaranteed to run first. (A module-level capture in a test file only
 # beats the stub if that file is collected before any test that imports it.)
 REAL_JOB_WORK = web.WebApp._job_work
+
+import json  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _own_app_folder(tmp_path, monkeypatch):
+    """Every test gets its own app folder, so nothing reaches the real results.jsonl."""
+    monkeypatch.setenv("WACB_HOME", str(tmp_path / "app"))
+
+
+def saved_rows() -> list[dict]:
+    """What the run ledger wrote, oldest first (the file as a later run reads it)."""
+    from wacbooker import paths
+    p = paths.results_file()
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []

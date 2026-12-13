@@ -12,7 +12,7 @@ from typing import Callable
 
 from . import clock, clubtime, config, creds, mail, notify, paths, results
 from .config import Booking, Config, Login
-from .engine import CONFIRMED, Engine, RealClock, SiteError, Slot
+from .engine import Engine, RealClock, SiteError, Slot
 from .site import ClubSite
 
 Say = Callable[[str], None]
@@ -94,16 +94,6 @@ def span(start: int, length: int) -> str:
     return f"{clubtime.fmt_time(start)} to {clubtime.fmt_time(start + length)}"
 
 
-def main_part_court(name: str, day, login: str, own: str) -> int | None:
-    """The court `login`'s regular part of a split booking got on `day`, or None if it
-    wasn't booked. Records without a login predate coordinated logins: they are the
-    booking's own, so they only count for `own`."""
-    for r in reversed(results.recent(300)):
-        if (r.get("kind") == "run" and r.get("booking") == name and r.get("part", "main") == "main"
-                and r.get("day") == day.isoformat() and r.get("login", own) == login):
-            return r.get("court") if r.get("status") == "booked" else None
-    return None
-
 
 def run_and_report(name: str, part: str = "main") -> int:
     """What the scheduled task runs: the booking run, then (when email is set up) one
@@ -146,11 +136,6 @@ def run_and_report(name: str, part: str = "main") -> int:
     return rc
 
 
-def already_ran(name: str, day, part: str) -> bool:
-    """Has a run of this booking's `part` for `day` left a result already?"""
-    return any(r.get("kind") == "run" and r.get("booking") == name and r.get("day") == day.isoformat()
-               and str(r.get("part", "")).startswith(part) for r in results.recent(300))
-
 
 def run_booking(name: str, part: str = "main") -> int:
     label ={"prime": " (Prime Time part)", "next": " (second session)", "blocker": " (guard slot)"}.get(part, "")
@@ -159,7 +144,7 @@ def run_booking(name: str, part: str = "main") -> int:
     if not cfg.ok:
         msg = "Not booked: bookings.yaml has a mistake. Open WAC Court Booker to fix it."
         log(msg + " " + " | ".join(cfg.errors))
-        results.record("run", name, "not_booked", msg)
+        results.note(name, "not_booked", msg)
         notify.toast("Not booked", msg)
         return 2
     b = cfg.booking(name)
@@ -176,7 +161,7 @@ def run_booking(name: str, part: str = "main") -> int:
     occ = b.due(now, part)
     if occ is None:
         past = [o for o in b.occurrences(now - timedelta(hours=12), 2, part) if o.window < now]
-        if past and already_ran(name, past[0].day, part):
+        if past and results.already_ran(name, past[0].day, part):
             # the daylight-saving week: its own trigger ran this window, then the weekly one fired
             log(f"{clubtime.fmt_when(past[0].start)} was already run; nothing to do")
             return 0
@@ -184,7 +169,7 @@ def run_booking(name: str, part: str = "main") -> int:
             msg = (f"Not booked: the PC was off or asleep when {clubtime.fmt_when(past[0].start)} "
                    f"opened. Book on the club site.")
             log(msg)
-            results.record("run", name, "missed", msg, part=part, day=past[0].day.isoformat())
+            results.outcome(name, past[0].day, part, "missed", msg)
             notify.toast("Not booked", msg)
             return 1
         log("no booking window due now; nothing to do")
@@ -192,7 +177,7 @@ def run_booking(name: str, part: str = "main") -> int:
     if occ.day in b.skip:
         msg = f"Skipped {clubtime.fmt_when(occ.start)} as asked."
         log(msg)
-        results.record("run", name, "skipped", msg, part=part, day=occ.day.isoformat())
+        results.outcome(name, occ.day, part, "skipped", msg)
         return 0
     pb = b.for_part(part)
     first_courts = None
@@ -201,29 +186,29 @@ def run_booking(name: str, part: str = "main") -> int:
         # calls this once it has waited. A second session still books when the first part
         # wasn't booked, so members without one are left out.
         def first_courts():
-            got = {m.login: main_part_court(name, occ.day, m.login, b.login) for m in b.members}
+            got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             return {l: c for l, c in got.items() if c is not None}
     if part == "prime":
         # Only makes sense next to the first part: same court if it can.
         if b.also:
             # coordinated logins: each login's own court from the first part goes first for it
-            first_courts = {m.login: main_part_court(name, occ.day, m.login, b.login) for m in b.members}
+            first_courts = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             if all(c is None for c in first_courts.values()):
                 msg = (f"Didn't book the Prime Time part ({span(pb.time, pb.length)} "
                        f"{occ.day:%a %m/%d}): the first part wasn't booked.")
                 log(msg)
-                results.record("run", name, "skipped", msg, part=part, day=occ.day.isoformat())
+                results.outcome(name, occ.day, part, "skipped", msg)
                 return 0
             first_courts = {l: c for l, c in first_courts.items() if c is not None}
             if first_courts:
                 log(f"second part; each login's first part went first: {first_courts}")
         else:
-            got = main_part_court(name, occ.day, b.login, b.login)
+            got = results.first_part_court(name, occ.day, b.login, b.login)
             if got is None:
                 msg = (f"Didn't book the Prime Time part ({span(pb.time, pb.length)} "
                        f"{occ.day:%a %m/%d}): the first part wasn't booked.")
                 log(msg)
-                results.record("run", name, "skipped", msg, part=part, day=occ.day.isoformat())
+                results.outcome(name, occ.day, part, "skipped", msg)
                 return 0
             pb.courts = [got] + [c for c in b.courts if c != got]
             if "any" not in pb.courts:
@@ -236,7 +221,7 @@ def run_booking(name: str, part: str = "main") -> int:
         msg = (f"Not booked: no saved password for login{'s' if len(missing) > 1 else ''} {who} "
                f"(or Windows Credential Manager wasn't reachable). Book on the club site.")
         log(msg)
-        results.record("run", name, "not_booked", msg, part=part, day=occ.day.isoformat())
+        results.outcome(name, occ.day, part, "not_booked", msg)
         notify.toast("Not booked", msg)
         return 1
     if part == "blocker":
@@ -254,7 +239,7 @@ def run_booking(name: str, part: str = "main") -> int:
         except RuntimeError as e:
             msg = f"Not booked: {e}."
             log(msg)
-            results.record("run", name, "not_booked", msg, part="blocker-not-started", day=occ.day.isoformat())
+            results.outcome(name, occ.day, results.GUARD_NOT_STARTED, "not_booked", msg)
             notify.toast("Not booked", msg)
             return 1
         return rc
@@ -262,7 +247,7 @@ def run_booking(name: str, part: str = "main") -> int:
     if part == "main" and b.blocker:
         # Looked up after the wait: the guard run may still be going when this task starts.
         def guards():
-            return {m.login: guard_slot(name, occ.day, m.login, b.login) for m in b.members}
+            return {m.login: results.guard_slot(name, occ.day, m.login, b.login) for m in b.members}
     try:
         with run_lock(name + label):  # each part has its own lock: the main run holds `name`
             keep_awake(True)
@@ -274,7 +259,7 @@ def run_booking(name: str, part: str = "main") -> int:
     except RuntimeError as e:
         msg = f"Not booked: {e}."
         log(msg)
-        results.record("run", name, "not_booked", msg, part=part, day=occ.day.isoformat())
+        results.outcome(name, occ.day, part, "not_booked", msg)
         notify.toast("Not booked", msg)
         return 1
     if b.also:
@@ -290,10 +275,7 @@ def run_booking(name: str, part: str = "main") -> int:
         title += " (Prime Time part)"
     elif part == "next":
         title += " (second session)"
-    results.record("run", name, res.status, res.message, part=part, day=occ.day.isoformat(),
-                   court=res.slot.court if res.slot else None,
-                   slot=res.slot.describe() if res.slot else "", attempts=len(res.attempts),
-                   accepted_at=next((a["t"] for a in res.attempts if a["outcome"] == CONFIRMED), None))
+    results.attempt(name, occ.day, part, res)
     notify.toast(title, res.message)
     log(f"done: {res.status}: {res.message}")
     return 0 if res.booked else 1
@@ -395,10 +377,7 @@ def _finish_group(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, lo
     lines = []
     for m in b.members:
         r = out[m.login]
-        results.record("run", b.name, r.status, r.message, part=part, day=occ.day.isoformat(),
-                       login=m.login, court=r.slot.court if r.slot else None,
-                       slot=r.slot.describe() if r.slot else "", attempts=len(r.attempts),
-                       accepted_at=next((a["t"] for a in r.attempts if a["outcome"] == CONFIRMED), None))
+        results.attempt(b.name, occ.day, part, r, login=m.login)
         if r.status == "booked":
             lines.append(f"Ct {r.slot.court} for {m.login}" + getattr(r, "guard_note", ""))
         else:
@@ -416,7 +395,7 @@ def _finish_group(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, lo
 # The guard, Book Now, people, views and checks code moved to their own modules; their
 # names stay importable from here (the menu, the web app, the CLI and the tests use them).
 from .guard import (BACKSTOP_AFTER, _finish_guard, _guard_async, _guard_backstop,  # noqa: E402,F401
-                    guard_settled, guard_slot, plan_blocker, settle_guard)
+                    plan_blocker, settle_guard)
 from .booknow import _book_now_group, book_now, book_now_block  # noqa: E402,F401
 from .people import (SUFFIXES, _club_form, _first_last, buddy_list, initial_last,  # noqa: E402,F401
                      keep_family, keep_member, known_names, load_buddies, load_family,

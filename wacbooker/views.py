@@ -175,7 +175,7 @@ async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:
     say(f"Cancelling {when}{where}…")
     note = await site.cancel_reservation(r["guid"], r)
     msg = f"Cancelled {when}{where}."
-    results.record("cancel", r.get("what") or "Reservation", "cancelled", msg)
+    results.cancelled(r.get("what") or "Reservation", msg)
     notify.toast("Reservation cancelled", msg)
     say(msg)
     if note:

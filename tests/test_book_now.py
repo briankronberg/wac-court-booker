@@ -2,6 +2,7 @@
 import asyncio
 from datetime import timedelta
 
+from conftest import saved_rows
 from wacbooker import clubtime, config, runner, web
 
 from fakes import FakeClock, FakeSite
@@ -46,13 +47,12 @@ def test_book_now_books_straight_away(monkeypatch):
         return site
     monkeypatch.setattr(runner, "start_site", start)
     monkeypatch.setattr(runner, "keep_family", lambda *a: None)
-    rec = []
-    monkeypatch.setattr(runner.results, "record", lambda *a, **k: rec.append((a, k)))
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     said = []
     out = asyncio.run(runner.book_now(None, one_off(3, 18 * 60), None, said.append, clock))
     assert out == "booked" and len(site.booked) == 1 and "close" in site.calls and site.booked[0].court == 5
-    assert rec[0][0][0] == "book-now" and rec[0][0][2] == "booked"
+    row = saved_rows()[0]
+    assert row["kind"] == "book-now" and row["status"] == "booked" and row["court"] == 5
     assert any(x.startswith("Booked") for x in said)
     assert clock.slept < 60  # no waiting for a window
 
