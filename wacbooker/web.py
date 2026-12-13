@@ -23,7 +23,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import APP_NAME, __version__, clubtime, config, creds, live, mail, notify, paths, results, runner, scheduler
+from . import APP_NAME, __version__, change, clubtime, config, creds, live, mail, notify, paths, results, runner, scheduler
 from . import site as site_mod
 from .config import Booking, Login
 # The HTTP handler, the jobs and the plain-words views live in webhttp, webjobs and
@@ -45,7 +45,7 @@ FIRST_LOAD_WAIT = 300    # how long to wait for the page to load the first time
 class WebApp(JobsMixin):
     def __init__(self):
         self.lock = threading.RLock()
-        self.windows_password: str | None = None
+        self.changes = change.Changes()
         self.job: Job | None = None
         self.update_cache: tuple[float, dict] | None = None
         self.last_beat: float | None = None
@@ -94,7 +94,7 @@ class WebApp(JobsMixin):
                            "spans": [[list(days), a, z] for days, a, z in clubtime.PRIME_TIME]},
             "settings": {"browser": cfg.browser, "show_window": cfg.show_window,
                          "run_signed_out": cfg.run_signed_out, "wake_timers": scheduler.wake_timers_on(),
-                         "windows_password_held": bool(self.windows_password),
+                         "windows_password_held": bool(self.changes.windows_password),
                          "desktop_shortcut": desktop_shortcut_path().exists(),
                          "email_to": cfg.email_to, "email_from": cfg.email_from,
                          "email_password_saved": mail.has_password(mail.sender(cfg))},
@@ -134,23 +134,10 @@ class WebApp(JobsMixin):
 
     # --------------------------------------------------- saving
     def _commit(self, doc: Any, what: str) -> dict:
-        new = config.from_doc(doc)
-        if not new.ok:
-            return {"ok": False, "errors": new.errors}
-        config.save(doc)
-        _log(f"saved: {what}")
-        return {"ok": True, "saved": what, "warnings": new.warnings, **self._sync(new)}
-
-    def _sync(self, cfg: config.Config) -> dict:
-        pw = self.windows_password if cfg.run_signed_out else None
-        try:
-            r = scheduler.sync(cfg, pw)
-        except Exception as e:  # noqa: BLE001
-            return {"task_problem": f"Couldn't update Task Scheduler: {e}"}
-        if r.logon == "InteractiveToken" and pw:
-            self.windows_password = None
-        return {"task_note": r.note, "task_errors": r.errors,
-                "need_windows_password": bool(cfg.run_signed_out and r.logon != "Password" and not pw)}
+        out = self.changes.save(doc, what)
+        if out.saved:
+            _log(f"saved: {what}")
+        return out.as_dict()
 
     def _load(self) -> tuple[Any, config.Config]:
         doc, cfg = config.load()
@@ -245,9 +232,8 @@ class WebApp(JobsMixin):
         with self.lock:
             doc, cfg = self._load()
             b = self._booking(cfg, body.get("name"))
-            b.active = not b.active if body.get("active") is None else bool(body["active"])
-            config.put_booking(doc, b, replace=b.name)
-            return self._commit(doc, f"'{b.name}' {'resumed' if b.active else 'paused'}")
+            active = None if body.get("active") is None else bool(body["active"])
+            return self._commit(doc, change.pause(doc, b, active))
 
     def skip_date(self, body: dict) -> dict:
         with self.lock:
@@ -261,11 +247,8 @@ class WebApp(JobsMixin):
                 raise UserError("That isn't a date.")
             if d.weekday() != b.day:
                 raise UserError(f"{md(d)} isn't a {clubtime.DAYS[b.day]}.")
-            today = clubtime.now_central().date()
-            keep = [x for x in config.prune_skips(b, today) if x != d]
-            b.skip = keep if body.get("skip") is False or (body.get("skip") is None and d in b.skip) else keep + [d]
-            config.put_booking(doc, b, replace=b.name)
-            return self._commit(doc, f"'{b.name}' {'skips' if d in b.skip else 'no longer skips'} {md(d)}")
+            on = None if body.get("skip") is None else bool(body["skip"])
+            return self._commit(doc, change.skip(doc, b, d, clubtime.now_central().date(), on))
 
     def add_login(self, body: dict) -> dict:
         user = str(body.get("username") or "").strip()
@@ -323,10 +306,7 @@ class WebApp(JobsMixin):
                 config.set_setting(doc, "show_window", bool(body["show_window"]))
                 changed.append("show window" if body["show_window"] else "hide window")
             if "run_signed_out" in body:
-                config.set_setting(doc, "run_signed_out", bool(body["run_signed_out"]))
-                if not body["run_signed_out"]:
-                    self.windows_password = None
-                changed.append(f"run while signed out: {'yes' if body['run_signed_out'] else 'no'}")
+                changed.append(self.changes.set_signed_out(doc, bool(body["run_signed_out"])))
             for key in ("email_to", "email_from"):
                 if key in body:
                     val = str(body[key] or "").strip()
@@ -342,12 +322,11 @@ class WebApp(JobsMixin):
         if not pw:
             raise UserError("Type your Windows password.")
         with self.lock:
-            self.windows_password = pw
+            self.changes.set_windows_password(pw)
             del pw
             _, cfg = self._load()
-            out = self._sync(cfg)
-            out["ok"] = not out.get("task_errors") and not out.get("task_problem")
-            out["signed_out"] = bool(self.windows_password)
+            out = self.changes.sync(cfg).as_dict()
+            out["signed_out"] = bool(self.changes.windows_password)
             return out
 
     def email_password_set(self, body: dict) -> dict:
@@ -373,7 +352,7 @@ class WebApp(JobsMixin):
             _, cfg = self._load()
             if not cfg.ok:
                 return {"ok": False, "errors": cfg.errors}
-            return {"ok": True, "saved": "scheduled tasks rebuilt", **self._sync(cfg)}
+            return {**self.changes.sync(cfg).as_dict(), "ok": True, "saved": "scheduled tasks rebuilt"}
 
     def wake_timers(self) -> dict:
         ok, msg = scheduler.enable_wake_timers()

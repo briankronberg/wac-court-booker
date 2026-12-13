@@ -5,8 +5,8 @@ import asyncio
 import getpass
 from datetime import date, datetime, timedelta
 
-from . import (APP_NAME, __version__, clock, clubtime, config, creds, notify, paths, picker, results, runner,
-               scheduler)
+from . import (APP_NAME, __version__, change, clock, clubtime, config, creds, notify, paths, picker, results,
+               runner, scheduler)
 from .config import Booking, Login
 
 MENU = f"""
@@ -120,9 +120,15 @@ def choose(title: str, options: list[str], allow_none: bool = True) -> int | Non
         say("  Type one of the numbers above.")
 
 
+def _ask_windows_password() -> str:
+    say("Bookings are set to run while you're signed out. Windows needs your Windows "
+        "password to store with the tasks (it's not saved by this app).")
+    return getpass.getpass("Windows password (Enter to skip): ")
+
+
 class App:
     def __init__(self):
-        self.windows_password: str | None = None
+        self.changes = change.Changes(ask_password=_ask_windows_password)
         self.doc = None
         self.cfg = None
         self.reload()
@@ -143,46 +149,37 @@ class App:
         return True
 
     def commit(self, what: str) -> bool:
-        """Check the edited document, save it and rebuild the scheduled tasks."""
-        new = config.from_doc(self.doc)
-        if not new.ok:
+        """Check the edited document, save it and re-save the scheduled tasks."""
+        out = self.changes.save(self.doc, what)
+        if out.errors:
             say("\nThat change wasn't saved:")
-            for e in new.errors:
+            for e in out.errors:
                 say(f"  - {e}")
             self.reload()
             return False
-        config.save(self.doc)
-        self.cfg = new
-        for w in new.warnings:
+        self.cfg = out.cfg
+        for w in out.warnings:
             say(f"  Note: {w}")
         say(f"Saved: {what}.")
-        self.rebuild_tasks()
+        self.show_sync(out)
         return True
 
     def rebuild_tasks(self) -> None:
-        if self.doc is None:
+        if self.doc is not None:
+            self.show_sync(self.changes.sync(self.cfg))
+
+    @staticmethod
+    def show_sync(out: change.Outcome) -> None:
+        if out.task_problem:
+            say(f"  {out.task_problem}")
             return
-        pw = None
-        if self.cfg.run_signed_out:
-            if self.windows_password is None:
-                say("Bookings are set to run while you're signed out. Windows needs your Windows "
-                    "password to store with the tasks (it's not saved by this app).")
-                self.windows_password = getpass.getpass("Windows password (Enter to skip): ") or ""
-            pw = self.windows_password or None
-        try:
-            r = scheduler.sync(self.cfg, pw)
-        except Exception as e:  # noqa: BLE001
-            say(f"  Couldn't update Task Scheduler: {e}")
-            return
-        if r.note:
-            say(f"  {r.note}")
-            if r.logon == "InteractiveToken" and pw:
-                self.windows_password = None
-        for e in r.errors:
+        if out.task_note:
+            say(f"  {out.task_note}")
+        for e in out.task_errors:
             say(f"  Task problem: {e}")
-        n = len(r.registered)
+        n = out.registered
         say(f"  Scheduled tasks updated ({n} booking task{'s' if n != 1 else ''}"
-            f"{', ' + str(len(r.removed)) + ' removed' if r.removed else ''}).")
+            f"{', ' + str(out.removed) + ' removed' if out.removed else ''}).")
 
     def buddies(self, nickname: str) -> list[str]:
         return (runner.load_buddies().get(nickname) or {}).get("names") or []
@@ -403,19 +400,13 @@ class App:
         i = choose("Which date?", opts)
         if i is None:
             return
-        d = occ[i].day
-        b.skip = [x for x in config.prune_skips(b, now.date()) if x != d] if d in b.skip else \
-            config.prune_skips(b, now.date()) + [d]
-        config.put_booking(self.doc, b, replace=b.name)
-        self.commit(f"'{b.name}' {'skips' if d in b.skip else 'no longer skips'} {d:%a %m/%d}")
+        self.commit(change.skip(self.doc, b, occ[i].day, now.date()))
 
     def pause(self) -> None:
         b = self.pick_booking("Pause or resume which booking?")
         if not b:
             return
-        b.active = not b.active
-        config.put_booking(self.doc, b, replace=b.name)
-        self.commit(f"'{b.name}' {'resumed' if b.active else 'paused'}")
+        self.commit(change.pause(self.doc, b))
 
     # ------------------------------------------------------------ 7 logins
     def logins(self) -> None:
@@ -513,9 +504,7 @@ class App:
     def set_signed_out(self) -> None:
         say(SIGNED_OUT_HELP)
         on = yes("Run while signed out?", self.cfg.run_signed_out)
-        config.set_setting(self.doc, "run_signed_out", on)
-        self.windows_password = None
-        self.commit(f"run while signed out: {'yes' if on else 'no'}")
+        self.commit(self.changes.set_signed_out(self.doc, on))
 
     def wake(self) -> None:
         if scheduler.wake_timers_on():
