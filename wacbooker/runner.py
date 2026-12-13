@@ -50,7 +50,7 @@ def run_lock(name: str):
 # ---------------------------------------------------------------- scheduled run
 
 
-def run_and_report(name: str, part: str = PartKey.MAIN) -> int:
+def run_and_report(name: str, part: PartKey | str = PartKey.MAIN) -> int:
     """What the scheduled task runs: the booking run, then (when email is set up) one
     plain email with what its notifications said, and the engine's timing lines under a
     details divider. A guard-slot run emails unless its guard slot was booked: then
@@ -92,8 +92,12 @@ def run_and_report(name: str, part: str = PartKey.MAIN) -> int:
 
 
 
-def run_booking(name: str, part: str = PartKey.MAIN) -> int:
-    part = PartKey(part)
+def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
+    try:
+        part = PartKey(part)
+    except ValueError:
+        notify.tagged(name)(f"there's no part called '{part}' (old task?); nothing to do")
+        return 0
     log = notify.tagged(name + part.label)
     doc, cfg = config.load()
     if not cfg.ok:
@@ -144,17 +148,13 @@ def run_booking(name: str, part: str = PartKey.MAIN) -> int:
             got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             return {l: c for l, c in got.items() if c is not None}
     if part == PartKey.PRIME:
-        # Only makes sense next to the first part: each login's court from it goes first.
         got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
         first_courts = {l: c for l, c in got.items() if c is not None}
-        if not first_courts:
-            msg = (f"Didn't book the Prime Time part ({clubtime.fmt_span(pb.time, pb.length)} "
-                   f"{occ.day:%a %m/%d}): the first part wasn't booked.")
+        msg = partrun.prime_skip(pb, first_courts)
+        if msg:
             log(msg)
             results.outcome(name, occ.day, part, "skipped", msg)
             return 0
-        if "any" not in pb.courts:
-            pb.courts.append("any")
         log(f"Prime Time part; the first part's courts go first: {first_courts}")
     missing = [m.login for m in b.members if not creds.has_password(cfg.login(m.login).username)]
     if missing:
@@ -190,7 +190,7 @@ def run_booking(name: str, part: str = PartKey.MAIN) -> int:
         def guards():
             return {m.login: results.guard_slot(name, occ.day, m.login, b.login) for m in b.members}
     try:
-        with run_lock(name + part.label):  # each part has its own lock: the main run holds `name`
+        with run_lock(name + part.task_suffix):  # each part has its own lock: the main run holds `name`
             keep_awake(True)
             try:
                 out = asyncio.run(partrun.run(cfg, pb, occ, log, first_courts, guards))
@@ -205,7 +205,7 @@ def run_booking(name: str, part: str = PartKey.MAIN) -> int:
     return _report(b, part, occ, out, log)
 
 
-def _report(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> int:
+def _report(b: Booking, part: PartKey, occ: clubtime.Occurrence, out: dict, log) -> int:
     """Record each login's outcome and show one notification for the part."""
     all_booked = all(r.booked for r in out.values())
     pp = b.find_part(PartKey.PRIME)
@@ -217,9 +217,7 @@ def _report(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> 
             r.message += note
     for m in b.members:
         results.attempt(b.name, occ.day, part, out[m.login], login=m.login)
-    title, body = partrun.summary(b, out)
-    if part != PartKey.GUARD:
-        title += PartKey(part).label
+    title, body = partrun.summary(b, out, part)
     notify.toast(title, body)
     log(f"done: {body}")
     return 0 if all_booked else 1

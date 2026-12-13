@@ -230,14 +230,14 @@ class Booking:
             return "split"
         return "none"
 
-    def part(self, key: str = PartKey.MAIN) -> Part:
+    def part(self, key: PartKey = PartKey.MAIN) -> Part:
         return next(p for p in self.parts if p.key == key)
 
-    def find_part(self, key: str) -> Part | None:
+    def find_part(self, key: PartKey) -> Part | None:
         """The part, or None when this booking hasn't got one."""
         return next((p for p in self.parts if p.key == key), None)
 
-    def for_part(self, key: str = "main") -> "Booking":
+    def for_part(self, key: PartKey = PartKey.MAIN) -> "Booking":
         """This booking cut down to one part, for the engine."""
         p = self.part(key)
         return replace(self, time=p.time, length=p.length, courts=list(self.courts))
@@ -253,15 +253,15 @@ class Booking:
                 f"{self.what.lower() if self.play != 'machine' else self.what}{who}; courts {courts}; "
                 f"login {self.login}{more}")
 
-    def occurrences(self, after: datetime, count: int = 1, part: str = "main") -> list[clubtime.Occurrence]:
+    def occurrences(self, after: datetime, count: int = 1, part: PartKey = PartKey.MAIN) -> list[clubtime.Occurrence]:
         p = self.part(part)
         return clubtime.occurrences(self.day, self.date, p.time, after, count, lead=p.lead)
 
-    def due(self, now: datetime, part: str = "main") -> clubtime.Occurrence | None:
+    def due(self, now: datetime, part: PartKey = PartKey.MAIN) -> clubtime.Occurrence | None:
         p = self.part(part)
         return clubtime.due_occurrence(self.day, self.date, p.time, now, lead=p.lead)
 
-    def next_runs(self, after: datetime, count: int = 1, part: str = "main") -> list[clubtime.Occurrence]:
+    def next_runs(self, after: datetime, count: int = 1, part: PartKey = PartKey.MAIN) -> list[clubtime.Occurrence]:
         """Upcoming occurrences that aren't skipped."""
         out: list[clubtime.Occurrence] = []
         for occ in self.occurrences(after, count + len(self.skip) + 1, part):

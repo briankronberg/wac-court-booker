@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from . import creds
 from .config import Config, Login
@@ -56,6 +56,23 @@ async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[ClubSite]:
     finally:
         keep_family(login, site)
         await site.close()
+
+
+async def signed_in(cfg: Config, login: Login, log: Log, say: Callable[[str], None],
+                    fn: Callable[[ClubSite], Awaitable[Any]], failed: str, default: Any = None) -> Any:
+    """Open a page for `login`, sign in once and return `fn(site)`. If the browser
+    won't start, or signing in or `fn` fails, say so (`failed: why`) and return `default`."""
+    try:
+        async with open(cfg, login, log) as site:
+            try:
+                await site.login()
+                return await fn(site)
+            except (SiteError, LookupError) as e:
+                say(f"  {failed}: {e}")
+                return default
+    except NotStarted as e:
+        say(f"  The browser didn't start: {e}")
+        return default
 
 
 async def sign_in(site, log: Log, tries: int = 3) -> str:

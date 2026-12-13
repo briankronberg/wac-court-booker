@@ -15,7 +15,7 @@ import asyncio
 from typing import Callable
 
 from . import clock as clock_mod, clubtime, session
-from .config import Booking, Config
+from .config import Booking, Config, PartKey
 from .engine import Engine, RealClock, RunResult
 
 Log = Callable[[str], None]
@@ -95,12 +95,24 @@ async def book(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log: Lo
     return {m.login: r for m, r in zip(b.members, out)}
 
 
-def summary(b: Booking, out: dict[str, RunResult]) -> tuple[str, str]:
-    """One notification for a part: its title and text. A single login's text is its
-    result; a group's says each login's court, or why not."""
+def prime_skip(pb: Booking, first_courts: dict[str, int] | None) -> str | None:
+    """Get the Prime Time part ready: it only makes sense next to a booked first part,
+    whose courts go first, then any court. Returns why it's skipped, or None."""
+    if not first_courts:
+        return (f"Didn't book the Prime Time part ({clubtime.fmt_span(pb.time, pb.length)}): "
+                "the first part wasn't booked.")
+    if "any" not in pb.courts:
+        pb.courts.append("any")
+    return None
+
+
+def summary(b: Booking, out: dict[str, RunResult], part: PartKey | str = PartKey.MAIN) -> tuple[str, str]:
+    """One notification for a part: its title (with the part's label) and text. A single
+    login's text is its result; a group's says each login's court, or why not."""
     rs = [out[m.login] for m in b.members]
     title = ("Booked" if all(r.booked for r in rs) else
              "Check your bookings" if any(r.status == "unsure" for r in rs) else "Not booked")
+    title += PartKey(part).label
     if len(rs) == 1:
         return title, rs[0].message
     lines = [f"Ct {r.slot.court} for {m.login}" + getattr(r, "guard_note", "") if r.booked

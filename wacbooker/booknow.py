@@ -55,11 +55,10 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         st = clubtime.slot_start(b.date, p.time)
         w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now: the window is open
         if p.key == PartKey.PRIME:
-            if not first_courts or len(first_courts) < len(b.members):
-                say("Not booked: the Prime Time part needs the first part booked first.")
+            why = partrun.prime_skip(pb, first_courts)
+            if why:
+                say(why)
                 break
-            if "any" not in pb.courts:
-                pb.courts.append("any")
         elif p.key == PartKey.NEXT:
             wo = clubtime.window_open(st, p.lead)
             if wo > w:
@@ -73,7 +72,7 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         for m in b.members:
             say(out[m.login].message)
             results.attempt(b.name, b.date, p.key, out[m.login], login=m.login, kind="book-now")
-        notify.toast(*partrun.summary(b, out))
+        notify.toast(*partrun.summary(b, out, p.key))
         statuses.extend(r.status for r in out.values())
         first_courts = {l: r.slot.court for l, r in out.items() if r.booked and r.slot} or None
         if not all(r.booked for r in out.values()):

@@ -56,57 +56,43 @@ async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
     court is in the cart. Put a quiet 30-minute slot in the cart, read the list,
     press Back (which empties the cart again). Never presses Continue to Cart."""
     log = notify.tagged(f"family {login.nickname}")
-    try:
-        async with session.open(cfg, login, log) as site:
-            try:
-                await site.login()
-                now = clubtime.now_central()
-                slot = None
-                for days in range(2, 7):
-                    d = (now + timedelta(days=days)).strftime("%m/%d/%Y")
-                    slot = pick_quiet_slot(await site.list_open(d, 30, "singles"), ["any"], now)
-                    if slot:
-                        break
-                if not slot:
-                    say("  No quiet court is open in the next few days to open the participants page with. Try later.")
-                    return None
-                log(f"opening the participants page with {slot.describe()} (not booking it)")
-                await site.stage(slot)
-                if site.family is None:
-                    await site._note_family(15)
-                try:
-                    await site.back_out()
-                    log("pressed Back; the cart is empty again")
-                except SiteError as e:
-                    say(f"  Couldn't press Back ({e}). The court leaves your cart by itself after a few minutes.")
-                if site.family is None:
-                    say("  The participants page didn't show its member list. Try again later.")
-                    return None
-                save_buddies(login.nickname, family=site.family)
-                return site.family
-            except (SiteError, LookupError) as e:
-                say(f"  Couldn't read family members: {e}")
-                return None
-    except session.NotStarted as e:
-        say(f"  The browser didn't start: {e}")
-        return None
+
+    async def read(site):
+        now = clubtime.now_central()
+        slot = None
+        for days in range(2, 7):
+            d = (now + timedelta(days=days)).strftime("%m/%d/%Y")
+            slot = pick_quiet_slot(await site.list_open(d, 30, "singles"), ["any"], now)
+            if slot:
+                break
+        if not slot:
+            say("  No quiet court is open in the next few days to open the participants page with. Try later.")
+            return None
+        log(f"opening the participants page with {slot.describe()} (not booking it)")
+        await site.stage(slot)
+        if site.family is None:
+            await site._note_family(15)
+        try:
+            await site.back_out()
+            log("pressed Back; the cart is empty again")
+        except SiteError as e:
+            say(f"  Couldn't press Back ({e}). The court leaves your cart by itself after a few minutes.")
+        if site.family is None:
+            say("  The participants page didn't show its member list. Try again later.")
+            return None
+        save_buddies(login.nickname, family=site.family)
+        return site.family
+    return await session.signed_in(cfg, login, log, say, read, "Couldn't read family members")
 
 
 async def buddy_list(cfg: Config, login: Login, say: Say) -> list[str] | None:
     log = notify.tagged(f"buddies {login.nickname}")
-    try:
-        async with session.open(cfg, login, log) as site:
-            try:
-                await site.login()
-                names = await site.buddies()
-                save_buddies(login.nickname, names)
-                return names
-            except (SiteError, LookupError) as e:
-                say(f"  Couldn't read the buddy list: {e}")
-                return None
-    except session.NotStarted as e:
-        say(f"  The browser didn't start: {e}")
-        return None
+
+    async def read(site):
+        names = await site.buddies()
+        save_buddies(login.nickname, names)
+        return names
+    return await session.signed_in(cfg, login, log, say, read, "Couldn't read the buddy list")
 
 SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv"}
 

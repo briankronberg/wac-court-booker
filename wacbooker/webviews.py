@@ -8,8 +8,7 @@ from . import clubtime
 from .config import Booking, PartKey
 
 
-def md(d: date) -> str:
-    return f"{d:%a} {d:%b} {d.day}"
+md = clubtime.fmt_day
 
 
 def when_text(dt: datetime) -> str:

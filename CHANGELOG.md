@@ -5,8 +5,9 @@
 - **Book Now and the scheduled runs book the same way.** One login or several, booked by its task or with Book Now, a part now goes through the same steps. What you'll notice:
   - If the browser won't start, the run says **Not booked** (book on the club site) for every login. Logins booking together used to get "Check your bookings".
   - Notifications for logins booking together say which part they're about, like a single login's: "(Prime Time part)" or "(second session)".
-  - With Book Now, the Prime Time part says why it stopped when the first part didn't book.
-  - With Book Now, a second session tries the court each login got for the first part, and only those courts.
+  - With Book Now, the Prime Time part says why it stopped when the first part didn't book. When logins book together, it goes ahead if any of them got a first part, as the scheduled run does.
+  - With Book Now, a second session tries the court each login got for the first part, and only those courts. If its booking window isn't open yet and its own task books it later, that task now knows the court Book Now got.
+  - Book Now's notifications say which part they're about, like the scheduled ones.
 - **Settings save the same way from the menu and the app's page.** If Windows refuses the password for signed-out runs, the menu now forgets it and asks again next time, as the page already did. Turning signed-out runs on or off asks for the password again.
 - **Code reorganised, no change in what it does:** the run history, the club-site sessions and the parts of a booking each have one home.
 

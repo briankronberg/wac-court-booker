@@ -45,30 +45,22 @@ async def dry_run(cfg: Config, b: Booking, say: Say) -> bool:
         return False
     occ = nxt[0]
     say(f"  Next run: window opens {clubtime.fmt_when(occ.window)}, for {clubtime.fmt_when(occ.start)}.")
-    login = cfg.login(b.login)
-    try:
-        async with session.open(cfg, login, log) as site:
-            try:
-                await site.login()
-                open_by_len = await site.find_open(occ.day.strftime("%m/%d/%Y"), b.time, b.lengths, b.site_play)
-                for L in b.lengths:
-                    courts = sorted(open_by_len.get(L, {}))
-                    say(f"  {L} min at {clubtime.fmt_time(b.time)}: "
-                        f"{'courts ' + ', '.join(map(str, courts)) + ' show open' if courts else 'no court shows open'}")
-                from .engine import pick
-                choice = pick(open_by_len, b, set())
-                if choice:
-                    say(f"  It would go for {choice.describe()}. Stopped before booking (dry run).")
-                else:
-                    say("  None of your courts shows open at that time right now. "
-                        "(Courts free up and fill in all week; this is only a snapshot.)")
-                return True
-            except (SiteError, LookupError) as e:
-                say(f"  Dry run failed: {e}")
-                return False
-    except session.NotStarted as e:
-        say(f"  The browser didn't start: {e}")
-        return False
+
+    async def look(site) -> bool:
+        open_by_len = await site.find_open(occ.day.strftime("%m/%d/%Y"), b.time, b.lengths, b.site_play)
+        for L in b.lengths:
+            courts = sorted(open_by_len.get(L, {}))
+            say(f"  {L} min at {clubtime.fmt_time(b.time)}: "
+                f"{'courts ' + ', '.join(map(str, courts)) + ' show open' if courts else 'no court shows open'}")
+        from .engine import pick
+        choice = pick(open_by_len, b, set())
+        if choice:
+            say(f"  It would go for {choice.describe()}. Stopped before booking (dry run).")
+        else:
+            say("  None of your courts shows open at that time right now. "
+                "(Courts free up and fill in all week; this is only a snapshot.)")
+        return True
+    return await session.signed_in(cfg, cfg.login(b.login), log, say, look, "Dry run failed", False)
 
 def pick_quiet_slot(slots: list[Slot], courts: list, now: datetime) -> Slot | None:
     """Earliest slot more than 25 h away (free to cancel), preferred court first."""

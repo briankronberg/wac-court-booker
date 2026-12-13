@@ -63,3 +63,10 @@ def test_what_happened_folds_the_guard_cancel_for_the_page_and_the_menu():
     results.outcome("Sat", DAY, results.MAIN, "booked", "Booked: Ct 5. Cancelled the guard slot (Ct 5).", login="me")
     rows, hidden = results.shown(15)
     assert [r["part"] for r in rows] == ["main"] and hidden == 0
+
+
+def test_a_first_part_booked_with_book_now_feeds_the_second_session_task():
+    res = RunResult("booked", "Booked: Ct 7", slot=Slot("03/20/2027", 420, 60, 7))
+    results.attempt("Sat", DAY, results.MAIN, res, login="me", kind="book-now")
+    assert results.first_part_court("Sat", DAY, "me", "me") == 7
+    assert not results.already_ran("Sat", DAY, results.MAIN)  # the scheduled main run isn't skipped by it

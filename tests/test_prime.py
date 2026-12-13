@@ -135,3 +135,18 @@ def test_a_part_has_its_own_court_list():
     pb = b.for_part()
     pb.courts.append("any")
     assert b.courts == [5, 4]
+
+
+def test_prime_skip_needs_a_booked_first_part_then_adds_any():
+    from wacbooker import partrun
+    from wacbooker.config import Booking
+    b = Booking(name="x", login="me", play="singles", partners=["Pat Lee"], day=5, time=540, length=60,
+                courts=[5, 4])
+    pb = b.for_part()
+    assert "first part wasn't booked" in partrun.prime_skip(pb, {})
+    assert partrun.prime_skip(pb, {"me": 4}) is None and pb.courts == [5, 4, "any"]
+
+
+def test_a_task_for_a_part_that_no_longer_exists_does_nothing():
+    from wacbooker import runner
+    assert runner.run_booking("Sat", "bogus") == 0
