@@ -3,6 +3,7 @@ import asyncio
 from datetime import timedelta
 
 from conftest import saved_rows
+from wacbooker import session
 from wacbooker import clubtime, config, runner, web
 
 from fakes import FakeClock, FakeSite
@@ -45,8 +46,7 @@ def test_book_now_books_straight_away(monkeypatch):
 
     async def start(cfg, login, log):
         return site
-    monkeypatch.setattr(runner, "start_site", start)
-    monkeypatch.setattr(runner, "keep_family", lambda *a: None)
+    monkeypatch.setattr(session, "start", start)
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     said = []
     out = asyncio.run(runner.book_now(None, one_off(3, 18 * 60), None, said.append, clock))

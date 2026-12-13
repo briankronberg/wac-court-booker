@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable
 
-from . import clubtime, notify, results
+from . import clubtime, notify, results, session
 from .config import Booking, Config, Login
 from .engine import Engine, SiteError
 
@@ -45,57 +45,54 @@ async def book_now(cfg: Config, b: Booking, login: Login, say: Say, clock=None) 
         return "not_booked"
     if b.also:
         return await _book_now_group(cfg, b, say, clk, log)
-    try:
-        site = await runner.start_site(cfg, login, log)
-    except SiteError as e:
-        say(f"Not booked: {e}.")
-        return "not_booked"
     statuses: list[str] = []
+    # Book Now books only the play itself: once its window is open, every slot that
+    # starts earlier is open too, so a guard slot would protect nothing.
+    parts = [p for p in b.parts if p.key != "blocker"]
+    deferred = 0
     try:
-        got = None
-        deferred = 0
-        # Book Now books only the play itself: once its window is open, every slot that
-        # starts earlier is open too, so a guard slot would protect nothing.
-        parts = [p for p in b.parts if p.key != "blocker"]
-        for p in parts:
-            pb = b.for_part(p.key)
-            st = clubtime.slot_start(b.date, p.time)
-            w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now: the window is open
-            if p.key == "prime":
-                if got is None:
-                    break
-                pb.courts = [got] + [c for c in b.courts if c != got]
-                if "any" not in pb.courts:
-                    pb.courts.append("any")
-            elif p.key == "next":
-                wo = clubtime.window_open(st, p.lead)
-                if wo > w:
-                    say(f"second session {runner.span(p.time, p.length)} on {b.date:%a %b} {b.date.day}: the club "
-                        f"opens booking {clubtime.fmt_when(wo)} — left to its own task")
-                    deferred += 1
-                    continue
-                if got is not None:
+        async with session.open(cfg, login, log) as site:
+            got = None
+            for p in parts:
+                pb = b.for_part(p.key)
+                st = clubtime.slot_start(b.date, p.time)
+                w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now: the window is open
+                if p.key == "prime":
+                    if got is None:
+                        break
                     pb.courts = [got] + [c for c in b.courts if c != got]
                     if "any" not in pb.courts:
                         pb.courts.append("any")
-            say(f"Booking {runner.span(p.time, p.length)} on {b.date:%a %b} {b.date.day}…")
-            occ = clubtime.Occurrence(b.date, st, w)
-            res = await Engine(pb, occ, site, clk, log=log).run()
-            if res.status == "not_booked":
-                await site.release()
-            say(res.message)
-            results.attempt(b.name, b.date, p.key, res, kind="book-now")
-            notify.toast({"booked": "Booked", "unsure": "Check your bookings"}.get(res.status, "Not booked"), res.message)
-            statuses.append(res.status)
-            if not res.booked:
-                if p.key == "next" or not any(q.key == "next" for q in parts):
-                    break
-                # a first part that didn't book doesn't stop the second session:
-                # playing it alone is still play
-            got = res.slot.court if res.slot else None
-    finally:
-        runner.keep_family(login, site)
-        await site.close()
+                elif p.key == "next":
+                    wo = clubtime.window_open(st, p.lead)
+                    if wo > w:
+                        say(f"second session {runner.span(p.time, p.length)} on {b.date:%a %b} {b.date.day}: "
+                            f"the club opens booking {clubtime.fmt_when(wo)} — left to its own task")
+                        deferred += 1
+                        continue
+                    if got is not None:
+                        pb.courts = [got] + [c for c in b.courts if c != got]
+                        if "any" not in pb.courts:
+                            pb.courts.append("any")
+                say(f"Booking {runner.span(p.time, p.length)} on {b.date:%a %b} {b.date.day}…")
+                occ = clubtime.Occurrence(b.date, st, w)
+                res = await Engine(pb, occ, site, clk, log=log).run()
+                if res.status == "not_booked":
+                    await site.release()
+                say(res.message)
+                results.attempt(b.name, b.date, p.key, res, kind="book-now")
+                notify.toast({"booked": "Booked", "unsure": "Check your bookings"}.get(res.status, "Not booked"),
+                             res.message)
+                statuses.append(res.status)
+                if not res.booked:
+                    if p.key == "next" or not any(q.key == "next" for q in parts):
+                        break
+                    # a first part that didn't book doesn't stop the second session:
+                    # playing it alone is still play
+                got = res.slot.court if res.slot else None
+    except session.NotStarted as e:
+        say(f"Not booked: {e}.")
+        return "not_booked"
     if statuses and all(s == "booked" for s in statuses) and len(statuses) + deferred == len(parts):
         return "booked"
     return "unsure" if "unsure" in statuses else "not_booked"
@@ -146,5 +143,5 @@ async def _book_now_group(cfg: Config, b: Booking, say, clk, log) -> str:
 
 # Imports from runner and its sibling modules come last, so any of them can be imported
 # first (runner re-exports what these modules define). Names the tests swap out
-# (start_site, keep_family, RealClock, run_group) are looked up on runner at call time.
+# (RealClock, run_group) are looked up on runner at call time.
 from . import runner  # noqa: E402

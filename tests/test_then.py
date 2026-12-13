@@ -4,6 +4,7 @@ import asyncio
 from datetime import date, datetime, timedelta
 
 from conftest import saved_rows
+from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler, web
 from fakes import FakeClock, FakeSite
 from test_web import add_login, call, srv  # noqa: F401  (fixture)
@@ -213,8 +214,7 @@ def _book_now_setup(monkeypatch, open_courts=None):
 
     async def start(cfg, login, log):
         return site
-    monkeypatch.setattr(runner, "start_site", start)
-    monkeypatch.setattr(runner, "keep_family", lambda *a: None)
+    monkeypatch.setattr(session, "start", start)
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     return clock, site
 

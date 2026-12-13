@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from fakes import FakeClock, FakeSite, booking as fake_booking, occurrence
 from conftest import saved_rows
+from wacbooker import session
 from wacbooker import clubtime, config, creds, results, runner
 from wacbooker.config import Member
 from wacbooker.engine import RunResult, Slot
@@ -51,8 +52,7 @@ def test_run_group_books_different_side_by_side_courts(tmp_path, monkeypatch):
         sites.append(s)
         return s
 
-    monkeypatch.setattr(runner, "start_site", start)
-    monkeypatch.setattr(runner, "keep_family", lambda lg, s: None)
+    monkeypatch.setattr(session, "start", start)
 
     out = asyncio.run(runner.run_group(cfg, b, occ, clock, lambda m: None))
 
@@ -121,8 +121,7 @@ def test_book_now_books_a_group(tmp_path, monkeypatch):
         sites.append(s)
         return s
 
-    monkeypatch.setattr(runner, "start_site", start)
-    monkeypatch.setattr(runner, "keep_family", lambda lg, s: None)
+    monkeypatch.setattr(session, "start", start)
     out = asyncio.run(runner.book_now(cfg, b, cfg.login("me"), said.append, clock=clock))
     assert out == "booked"
     bn = [(r.get("login"), r.get("court")) for r in saved_rows() if r["kind"] == "book-now"]

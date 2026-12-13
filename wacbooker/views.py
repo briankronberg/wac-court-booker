@@ -193,6 +193,6 @@ async def calendar_on(site: ClubSite, day, say: Say) -> dict:
 
 # Imports from runner and its sibling modules come last, so any of them can be imported
 # first (runner re-exports what these modules define). Names the tests swap out
-# (start_site, keep_family, RealClock, run_group) are looked up on runner at call time.
+# (RealClock, run_group) are looked up on runner at call time.
 from . import runner  # noqa: E402
 from .people import _club_form, initial_last, known_names, load_players, short_name  # noqa: E402
