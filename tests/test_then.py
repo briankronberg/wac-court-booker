@@ -4,6 +4,8 @@ import asyncio
 from datetime import date, datetime, timedelta
 
 from conftest import saved_rows
+from conftest import part_run
+from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler, web
 from fakes import FakeClock, FakeSite
@@ -23,6 +25,10 @@ def booking(play="singles", day="Friday", time="3:00 PM", length=90, **kw):
 
 
 # ---------------------------------------------------------------- config
+
+
+def _cfg(b):
+    return config.Config(logins=[config.Login("me", "x")], bookings=[b])
 
 
 def test_then_field():
@@ -107,13 +113,13 @@ def test_next_part_runs_on_the_main_court(tmp_path, monkeypatch):
     monkeypatch.setattr(creds, "has_password", lambda u: True)
     ran, toasts = [], []
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
         fc = first_courts() if callable(first_courts) else (first_courts or {})
         court = 4 if pb.time == 900 else fc.get("me", pb.courts[0])  # the first part takes court 4
         ran.append((pb.time, list(pb.courts), occ.day, court, fc))
         return RunResult("booked", "Booked: Ct " + str(court),
                          slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, court))
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
     monkeypatch.setattr(runner.notify, "toast", lambda t, m: toasts.append((t, m)))
     day = date(2026, 12, 18)
     main_w = clubtime.window_open(clubtime.slot_start(day, 15 * 60))
@@ -141,14 +147,14 @@ def test_next_books_even_when_the_main_part_didnt(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.notify, "toast", lambda t, m: None)
     ran = []
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
         fc = first_courts() if callable(first_courts) else (first_courts or {})
         ran.append((pb.time, list(pb.courts), fc))
         if pb.time == 990:
             return RunResult("booked", "Booked: Ct 5",
                              slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, 5))
         return RunResult("not_booked", "No court free.")
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
     day = date(2026, 12, 18)
     main_w = clubtime.window_open(clubtime.slot_start(day, 15 * 60))
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
@@ -179,7 +185,7 @@ def test_group_next_uses_each_members_main_court(tmp_path, monkeypatch):
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
     got = []
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
         # a coordinated run: one result per member, its own court
         fc = first_courts() if callable(first_courts) else (first_courts or {})
         got.append((pb.time, fc))
@@ -187,7 +193,7 @@ def test_group_next_uses_each_members_main_court(tmp_path, monkeypatch):
                                    slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length,
                                              4 if m.login == "me" else 3))
                 for m in b.members}
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
 
     monkeypatch.setattr(clubtime, "now_central", lambda: main_w - timedelta(minutes=75))
     assert runner.run_booking("b") == 0
@@ -231,7 +237,7 @@ def test_book_now_books_the_second_on_the_same_court(monkeypatch):
                               "then": 30}, 1, errs)
     assert not errs, errs
     said = []
-    out = asyncio.run(runner.book_now(None, b, None, said.append, clock))
+    out = asyncio.run(runner.book_now(_cfg(b), b, said.append, clock))
     assert out == "booked"
     assert [(s.length, s.court) for s in site.booked] == [(90, 5), (30, 5)]
     assert "close" in site.calls
@@ -250,7 +256,7 @@ def test_book_now_books_the_second_when_the_first_failed(monkeypatch):
                               "date": d.isoformat(), "time": "3:00 PM", "length": 90, "courts": [5, "any"],
                               "then": 30}, 1, errs)
     assert not errs, errs
-    out = asyncio.run(runner.book_now(None, b, None, lambda s: None, clock))
+    out = asyncio.run(runner.book_now(_cfg(b), b, lambda s: None, clock))
     assert out == "not_booked"
     assert [(s.length, s.court) for s in site.booked] == [(30, 5)]
 
@@ -274,7 +280,7 @@ def test_book_now_defers_the_second_when_its_window_is_closed(monkeypatch):
                               "length": 90, "courts": [5, "any"], "then": 60}, 1, errs)
     assert not errs, errs
     said = []
-    out = asyncio.run(runner.book_now(None, b, None, said.append, clock))
+    out = asyncio.run(runner.book_now(_cfg(b), b, said.append, clock))
     assert out == "booked"
     assert [(s.length, s.court) for s in site.booked] == [(90, 5)]
     assert any("second session" in x for x in said)
@@ -306,8 +312,8 @@ def test_book_now_group_books_the_second_per_login(monkeypatch):
                                              else first_courts[m.login]))
                 for m in pb.members}
 
-    monkeypatch.setattr(runner, "run_group", fake_group)
-    out = asyncio.run(runner.book_now(cfg, b, None, lambda s: None))
+    monkeypatch.setattr(partrun, "book", fake_group)
+    out = asyncio.run(runner.book_now(cfg, b, lambda s: None))
     assert out == "booked"
     assert got[0] == (900, None)
     assert got[1] == (990, {"me": 4, "other": 5})
@@ -338,9 +344,9 @@ def test_book_now_group_defers_the_second_when_its_window_is_closed(monkeypatch)
                                    slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, 5))
                 for m in pb.members}
 
-    monkeypatch.setattr(runner, "run_group", fake_group)
+    monkeypatch.setattr(partrun, "book", fake_group)
     said = []
-    out = asyncio.run(runner.book_now(cfg, b, None, said.append))
+    out = asyncio.run(runner.book_now(cfg, b, said.append, FakeClock(fixed.timestamp())))
     assert out == "booked"
     assert [g[0] for g in got] == [t.hour * 60 + t.minute]
     assert any("second session" in x for x in said)
@@ -371,9 +377,9 @@ def test_book_now_group_books_the_second_when_the_first_failed(monkeypatch):
                                    slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, 5))
                 for m in pb.members}
 
-    monkeypatch.setattr(runner, "run_group", fake_group)
+    monkeypatch.setattr(partrun, "book", fake_group)
     said = []
-    out = asyncio.run(runner.book_now(cfg, b, None, said.append))
+    out = asyncio.run(runner.book_now(cfg, b, said.append))
     assert out == "not_booked"
     assert [g[0] for g in got] == [900, 990]
 
@@ -401,7 +407,7 @@ def test_book_now_job_sends_then(srv, monkeypatch):
             "time": 15 * 60, "length": 90, "courts": [5, "any"], "then": 30}
     ran = []
 
-    async def fake(cfg, b, login, say, clock=None):
+    async def fake(cfg, b, say, clock=None):
         ran.append(b.then)
         return "booked"
     monkeypatch.setattr(runner, "book_now", fake)
@@ -425,10 +431,10 @@ def test_next_runs_while_the_main_run_holds_its_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.notify, "toast", lambda t, m: None)
     ran = []
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
         ran.append(pb.time)
         return RunResult("booked", "Booked: Ct 5", slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, 5))
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
     day = date(2026, 12, 18)
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))
@@ -450,10 +456,10 @@ def test_a_run_that_cannot_start_says_so(tmp_path, monkeypatch):
     toasts, ran = [], []
     monkeypatch.setattr(runner.notify, "toast", lambda t, m: toasts.append((t, m)))
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
         ran.append(pb.time)
         return RunResult("booked", "Booked: Ct 5", slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, 5))
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
     day = date(2026, 12, 18)
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))

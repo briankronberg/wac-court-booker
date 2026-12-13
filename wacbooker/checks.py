@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import clubtime, results, session
+from . import clubtime, notify, results, session
 from .config import Booking, Config, Login
 from .engine import CONFIRMED, NOT_READY, UNKNOWN, SiteError, Slot, day_conflict
 
@@ -15,7 +15,7 @@ Say = Callable[[str], None]
 # ---------------------------------------------------------------- tests (menu 8)
 
 async def login_test(cfg: Config, login: Login, say: Say) -> str | None:
-    log = runner._log(f"test {login.nickname}")
+    log = notify.tagged(f"test {login.nickname}")
     try:
         async with session.open(cfg, login, log) as site:
             try:
@@ -33,11 +33,11 @@ async def login_test(cfg: Config, login: Login, say: Say) -> str | None:
 
 async def dry_run(cfg: Config, b: Booking, say: Say) -> bool:
     """Read-only: open the next target day's grid and say what would be booked."""
-    log = runner._log(f"dry run {b.name}")
+    log = notify.tagged(f"dry run {b.name}")
     if b.prime_kind == "split":
         p = next((x for x in b.parts if x.key == "prime"), None)
         if p is not None:
-            say(f"  Checking the regular part. The Prime Time part ({runner.span(p.time, p.length)}) books 24 hours ahead.")
+            say(f"  Checking the regular part. The Prime Time part ({clubtime.fmt_span(p.time, p.length)}) books 24 hours ahead.")
     b = b.for_part("main")
     nxt = b.next_runs(clubtime.now_central(), 1)
     if not nxt:
@@ -88,7 +88,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
                        say: Say, ask: Callable[[str], bool]) -> str:
     """Book a quiet 30-minute slot now (more than 24 h away), then offer to cancel it.
     Returns 'cancelled', 'kept', 'not_booked' or 'unsure'."""
-    log = runner._log("test booking")
+    log = notify.tagged("test booking")
     shown = say
 
     def say(msg: str) -> None:  # everything the person sees goes in the log too
@@ -182,9 +182,3 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
     except session.NotStarted as e:
         say(f"  The browser didn't start: {e}")
         return "not_booked"
-
-
-# Imports from runner and its sibling modules come last, so any of them can be imported
-# first (runner re-exports what these modules define). Names the tests swap out
-# (RealClock, run_group) are looked up on runner at call time.
-from . import runner  # noqa: E402

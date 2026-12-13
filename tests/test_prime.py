@@ -1,6 +1,8 @@
 """Prime Time: singles in those hours open 24 hours ahead; a booking that straddles it books in two parts."""
 from datetime import date, timedelta
 
+from conftest import part_run
+from wacbooker import partrun
 from wacbooker import clubtime, config, results, runner, scheduler
 
 
@@ -88,11 +90,12 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
     toasts, ran = [], []
     monkeypatch.setattr(notify, "toast", lambda t, m: toasts.append((t, m)))
 
-    async def fake_run(cfg_, pb, occ, login, log, first_courts=None):
-        ran.append((pb.time, pb.length, list(pb.courts), occ.day))
-        return RunResult("booked", f"Booked: Ct {pb.courts[0]}", slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time,
-                                                                        pb.length, pb.courts[0]))
-    monkeypatch.setattr(runner, "_run_async", fake_run)
+    async def fake_run(cfg_, pb, occ, log, first_courts=None):
+        court = (first_courts or {}).get("me", pb.courts[0])  # the engine tries the first part's court first
+        ran.append((pb.time, pb.length, list(pb.courts), occ.day, first_courts))
+        return RunResult("booked", f"Booked: Ct {court}", slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time,
+                                                                    pb.length, court))
+    monkeypatch.setattr(partrun, "run", part_run(fake_run))
     day = date(2026, 12, 14)
     main_w = clubtime.window_open(clubtime.slot_start(day, 8 * 60))
     prime_w = clubtime.window_open(clubtime.slot_start(day, 9 * 60), clubtime.PRIME_LEAD)
@@ -104,13 +107,14 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(clubtime, "now_central", lambda: main_w - timedelta(minutes=75))
     b.courts = [4, 5, "any"]
     assert runner.run_booking("b") == 0
-    assert ran[-1] == (480, 60, [4, 5, "any"], day)
+    assert ran[-1] == (480, 60, [4, 5, "any"], day, None)
     assert "Prime Time part (9:00 AM to 9:30 AM) books 24 hours ahead" in toasts[-1][1]
 
     b.courts = [5, 4, "any"]
     monkeypatch.setattr(clubtime, "now_central", lambda: prime_w - timedelta(minutes=75))
     assert runner.run_booking("b", "prime") == 0
-    assert ran[-1] == (540, 30, [4, 5, "any"], day)   # the first part's court goes first
+    assert ran[-1] == (540, 30, [5, 4, "any"], day, {"me": 4})   # the first part's court goes first
+    assert toasts[-1][1].startswith("Booked: Ct 4")
     assert toasts[-1][0] == "Booked (Prime Time part)"
 
 

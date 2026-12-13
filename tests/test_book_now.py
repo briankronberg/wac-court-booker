@@ -49,7 +49,7 @@ def test_book_now_books_straight_away(monkeypatch):
     monkeypatch.setattr(session, "start", start)
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     said = []
-    out = asyncio.run(runner.book_now(None, one_off(3, 18 * 60), None, said.append, clock))
+    out = asyncio.run(runner.book_now(config.Config(logins=[config.Login("me", "x")]), one_off(3, 18 * 60), said.append, clock))
     assert out == "booked" and len(site.booked) == 1 and "close" in site.calls and site.booked[0].court == 5
     row = saved_rows()[0]
     assert row["kind"] == "book-now" and row["status"] == "booked" and row["court"] == 5
@@ -73,7 +73,7 @@ def test_page_job_checks_first(srv, monkeypatch):  # noqa: F811
     assert not r["ok"] and "3 partners" in r["errors"][0]
     ran = []
 
-    async def fake(cfg, b, login, say, clock=None):
+    async def fake(cfg, b, say, clock=None):
         ran.append((b.date.isoformat(), b.time, b.name))
         return "booked"
     monkeypatch.setattr(runner, "book_now", fake)

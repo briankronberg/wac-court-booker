@@ -9,6 +9,7 @@ from . import clubtime, config, notify, results
 from . import site as site_mod
 from .engine import SiteError, day_conflict
 from .site import ClubSite
+from .people import _club_form, initial_last, known_names, load_players, short_name
 
 Say = Callable[[str], None]
 
@@ -139,7 +140,7 @@ def reservation_view(r: dict, now: datetime) -> dict:
     machine = site_mod.MACHINES.get(r.get("machine") or "", {}).get("label")
     svc = re.sub(r"^[\d.]+\s*", "", r.get("service") or "").strip()
     what = machine[0].upper() + machine[1:] if machine else (svc or "Court")
-    return {**r, "day": d.isoformat(), "what": what, "span": runner.span(r["start"], r["end"] - r["start"]),
+    return {**r, "day": d.isoformat(), "what": what, "span": clubtime.fmt_span(r["start"], r["end"] - r["start"]),
             "started": left.total_seconds() <= 0, "fee": 0 < left.total_seconds() < 24 * 3600}
 
 
@@ -170,7 +171,7 @@ async def reservations_on(site: ClubSite, frm, to, family: bool, say: Say) -> di
 
 async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:
     """Cancel one reservation the person chose in the app, then read it back."""
-    when = f"{datetime.strptime(r['date'], '%m/%d/%Y'):%a %b} {int(r['date'].split('/')[1])}, {runner.span(r['start'], r['end'] - r['start'])}"
+    when = f"{datetime.strptime(r['date'], '%m/%d/%Y'):%a %b} {int(r['date'].split('/')[1])}, {clubtime.fmt_span(r['start'], r['end'] - r['start'])}"
     where = f" on court {r['court']}" if r.get("court") else ""
     say(f"Cancelling {when}{where}…")
     note = await site.cancel_reservation(r["guid"], r)
@@ -189,10 +190,3 @@ async def calendar_on(site: ClubSite, day, say: Say) -> dict:
     avail = await site.day_availability(day.strftime("%m/%d/%Y"), machines=True)
     return calendar_cells(avail, day, clubtime.now_central(), known_names(getattr(site, "member_name", "")),
                           load_players())
-
-
-# Imports from runner and its sibling modules come last, so any of them can be imported
-# first (runner re-exports what these modules define). Names the tests swap out
-# (RealClock, run_group) are looked up on runner at call time.
-from . import runner  # noqa: E402
-from .people import _club_form, initial_last, known_names, load_players, short_name  # noqa: E402

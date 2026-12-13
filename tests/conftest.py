@@ -28,3 +28,12 @@ def saved_rows() -> list[dict]:
     from wacbooker import paths
     p = paths.results_file()
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
+
+def part_run(fake):
+    """partrun.run for tests, from a fake that books one part and returns one login's
+    RunResult (or {login: RunResult} for a coordinated booking)."""
+    async def run(cfg, b, occ, log, first_courts=None, guards=None):
+        out = await fake(cfg, b, occ, log, first_courts)
+        return out if isinstance(out, dict) else {b.members[0].login: out}
+    return run

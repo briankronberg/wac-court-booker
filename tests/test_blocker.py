@@ -5,6 +5,7 @@ import asyncio
 from datetime import date, datetime, timedelta
 
 import wacbooker.creds as creds
+from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler
 from fakes import FakeClock, FakeSite
@@ -179,7 +180,7 @@ def _run_setup(monkeypatch, W, backstop=False, **site_kw):
     async def start(c, lg, log):
         return site
     monkeypatch.setattr(session, "start", start)
-    monkeypatch.setattr(runner, "RealClock", lambda *a, **k: clock)
+    monkeypatch.setattr(partrun, "run_clock", lambda: (clock, "PC clock correction +0.00s (test)"))
     monkeypatch.setattr(clockmod, "measure", lambda: (0.0, "test"))
     if not backstop:
         monkeypatch.setattr(runner, "_guard_backstop", _no_backstop)
@@ -357,7 +358,7 @@ def test_group_guard_books_per_login_and_the_main_run_cancels_each(tmp_path, mon
             return s
         _fake_sleep(monkeypatch, clock)
         monkeypatch.setattr(session, "start", start)
-        monkeypatch.setattr(runner, "RealClock", lambda *a, **k: clock)
+        monkeypatch.setattr(partrun, "run_clock", lambda: (clock, "PC clock correction +0.00s (test)"))
         monkeypatch.setattr(clockmod, "measure", lambda: (0.0, "test"))
         monkeypatch.setattr(runner, "_guard_backstop", _no_backstop)
         return sites
@@ -409,7 +410,7 @@ def test_book_now_skips_the_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.notify, "toast", lambda *a, **k: None)
     lg = cfg.login("me")
     assert lg is not None
-    out = asyncio.run(runner.book_now(cfg, b, lg, lambda s: None, clock))
+    out = asyncio.run(runner.book_now(cfg, b, lambda s: None, clock))
     assert out == "booked"
     assert [(s.start, s.length, s.court) for s in site.booked] == [(18 * 60, 60, 5)]
     assert site.cancelled == []
@@ -445,7 +446,7 @@ def test_group_member_crash_still_settles_the_others(tmp_path, monkeypatch):
             return s
         _fake_sleep(monkeypatch, clock)
         monkeypatch.setattr(session, "start", start)
-        monkeypatch.setattr(runner, "RealClock", lambda *a, **k: clock)
+        monkeypatch.setattr(partrun, "run_clock", lambda: (clock, "PC clock correction +0.00s (test)"))
         monkeypatch.setattr(clockmod, "measure", lambda: (0.0, "test"))
         monkeypatch.setattr(runner, "_guard_backstop", _no_backstop)
         return sites
