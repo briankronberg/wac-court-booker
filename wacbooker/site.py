@@ -12,8 +12,8 @@ proven on real booking mornings:
 - "Continue to Cart" (the commit), the confirmation page
   (CurrentScheduleDetail.aspx) and the Reservation Report.
 
-The password is fetched only when the login form needs it and is scrubbed
-from every log line.
+The password is fetched only when the login form needs it. The session keeps
+it so `log()` can replace it with "[hidden]" in every line it writes.
 """
 from __future__ import annotations
 
@@ -394,7 +394,6 @@ class ClubSite:
         self._log = log or (lambda m: None)
         self.member_name = ""
         self.family: list[str] | None = None  # set once a participants page was read
-        self.member_number = ""
         self.pw = None
         self.ctx = None
         self.br = None
@@ -559,7 +558,6 @@ class ClubSite:
 
     def _signed_in(self, m) -> str:
         self.member_name = " ".join(m.group(1).split())
-        self.member_number = m.group(2)
         self.log(f"signed in as {self.member_name}")
         return self.member_name
 

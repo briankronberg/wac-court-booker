@@ -147,7 +147,7 @@ function draw(data) {
       const who = st === "booked" ? ((data.who || {})[String(c)] || {})[String(m)] : "";
       const host = st === "booked" ? ((data.hosts || {})[String(c)] || {})[String(m)] : null;
       const tip = `Court ${c} at ${fmtTime(m)}: ${who ? `booked by ${who}` : WORD[st].toLowerCase()}`;
-      if (st === "open") return `<td><button type="button" class="cell open" data-c="${c}" data-m="${m}" title="${tip}. Press to use this time.">Open</button></td>`;
+      if (st === "open") return `<td><button type="button" class="cell open" data-c="${c}" data-m="${m}" title="${esc(tip)}. Press to use this time.">Open</button></td>`;
       if (host) return `<td><button type="button" class="cell booked" data-c="${c}" data-m="${m}" title="${esc(tip)}. Press to say who this is.">${esc(who || WORD[st])}</button></td>`;
       return `<td><div class="cell ${st}" title="${esc(tip)}">${who ? esc(who) : WORD[st]}</div></td>`;
     }).join("");

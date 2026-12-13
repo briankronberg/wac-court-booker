@@ -2,7 +2,7 @@
 
 A simple, shareable tool that books tennis courts at WAC Hartland the moment each slot becomes bookable (169 hours before it starts). It started as a cut-down sibling of the author's own booking system; since 0.6.0 it also has that system's coordinated logins, back-to-back sessions, guard slots (blockers) and email summaries, all set up through the same page.
 
-Status: design draft for review. Windows only for the first release.
+Status: released and in use; CHANGELOG.md lists each version. Windows only.
 
 ## Who it's for
 
@@ -15,7 +15,8 @@ WAC Hartland members who aren't technical. If someone can download a zip, double
 | Book singles or doubles at WAC Hartland | Other clubs or WAC locations |
 | 30, 60 or 90 minutes, with an optional "fall back to shorter", and an optional second session right after | |
 | A court preference list, any order or subset, optionally ending in `any`, and an optional guard slot before the start | |
-| Weekly bookings and one-off dates, with skip dates | Cancelling real bookings (players use the club's site or phone) |
+| Weekly bookings and one-off dates, with skip dates | |
+| Cancelling: guard slots automatically, and any reservation from My reservations (signed in as whoever booked it) | |
 | Several club logins on one PC, chosen per booking, and logins booking together | Phone push alerts |
 | Runs in the background with a hidden browser, wakes the PC from sleep, can run signed out | Mac (later) |
 | A full test: login, dry run, buddy list, clock check, and a real test booking that can be cancelled | |
@@ -23,7 +24,7 @@ WAC Hartland members who aren't technical. If someone can download a zip, double
 
 ## The user's journey
 
-1. **Install.** Download the release zip from the private repo, unzip it, double-click `setup.cmd`. Setup:
+1. **Install.** Download the release zip from the GitHub releases page, unzip it, double-click `setup.cmd`. Setup:
    - installs Python if it's missing (Python Install Manager);
    - creates a private Python environment for the app and installs its packages and a bundled Chromium (Playwright);
    - adds a Start-menu shortcut called **WAC Court Booker**;
@@ -160,7 +161,7 @@ Each booking gets its own Windows scheduled task under `\WAC Court Booker\` (two
    - Books a quiet slot now: 30 minutes, more than 24 hours away so cancelling is free, on the user's first-choice court if it's open at an unpopular time.
    - Then: "Booked Ct 5, Fri 12/18 1:30 PM. Check it on the club site or app. Do you see it?"
    - Then: "Cancel this test booking now?" Yes cancels it and checks it's gone. No keeps it.
-   - This is the only place the app ever cancels anything.
+   - The app also cancels guard slots on its own (see Guard slots) and any reservation the user cancels from My reservations.
 
 ## Windows details
 

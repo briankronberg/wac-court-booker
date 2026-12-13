@@ -400,9 +400,15 @@ def status(folder: str = FOLDER) -> list[dict]:
     return json.loads(text) if text else []
 
 
+REMOVE_PS = r"""
+$folder = [Console]::In.ReadToEnd().Trim()
+Get-ScheduledTask -TaskPath $folder -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -eq $folder } |
+  Unregister-ScheduledTask -Confirm:$false
+"""
+
+
 def remove_all(folder: str = FOLDER) -> None:
-    run_ps(f"Get-ScheduledTask -TaskPath '{folder}' -ErrorAction SilentlyContinue | "
-           f"Where-Object {{ $_.TaskPath -eq '{folder}' }} | Unregister-ScheduledTask -Confirm:$false")
+    run_ps(REMOVE_PS, stdin=folder)
 
 
 # ---------------------------------------------------------------- wake timers
