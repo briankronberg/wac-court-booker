@@ -240,7 +240,7 @@ class Booking:
     def for_part(self, key: str = "main") -> "Booking":
         """This booking cut down to one part, for the engine."""
         p = self.part(key)
-        return replace(self, time=p.time, length=p.length)
+        return replace(self, time=p.time, length=p.length, courts=list(self.courts))
 
     def describe(self) -> str:
         when = (clubtime.DAYS[self.day] + "s") if self.day is not None else f"{self.date:%a %m/%d/%Y}"

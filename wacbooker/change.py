@@ -1,7 +1,7 @@
 """A settings change: check the edited bookings.yaml, save it and re-save the scheduled tasks.
 
 The menu and the web page both apply changes through `Changes` and only show the
-`Outcome`. The Windows password for signed-out runs is held here, in memory only,
+`SaveResult`. The Windows password for signed-out runs is held here, in memory only,
 for as long as the menu or web page is open.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .webviews import md
 
 
 @dataclass
-class Outcome:
+class SaveResult:
     ok: bool
     saved: str = ""
     errors: list[str] = field(default_factory=list)      # the change wasn't saved
@@ -49,30 +49,30 @@ class Outcome:
 class Changes:
     def __init__(self, ask_password: Callable[[], str] | None = None):
         """`ask_password`, if given, is asked once for the Windows password when signed-out
-        runs are on and none is held (the menu); without it the Outcome says one is needed."""
+        runs are on and none is held (the menu); without it the SaveResult says one is needed."""
         self.windows_password: str | None = None
         self.ask_password = ask_password
 
-    def save(self, doc: Any, what: str) -> Outcome:
+    def save(self, doc: Any, what: str) -> SaveResult:
         new = config.from_doc(doc)
         if not new.ok:
-            return Outcome(False, errors=new.errors)
+            return SaveResult(False, errors=new.errors)
         config.save(doc)
         out = self.sync(new)
         out.saved, out.warnings, out.ok = what, new.warnings, True
         return out
 
-    def sync(self, cfg: Config) -> Outcome:
+    def sync(self, cfg: Config) -> SaveResult:
         if cfg.run_signed_out and self.windows_password is None and self.ask_password:
             self.windows_password = self.ask_password() or ""
         pw = (self.windows_password or None) if cfg.run_signed_out else None
         try:
             r = scheduler.sync(cfg, pw)
         except Exception as e:  # noqa: BLE001
-            return Outcome(False, cfg=cfg, task_problem=f"Couldn't update Task Scheduler: {e}")
+            return SaveResult(False, cfg=cfg, task_problem=f"Couldn't update Task Scheduler: {e}")
         if r.logon == "InteractiveToken" and pw:
             self.windows_password = None   # Windows wouldn't take it; don't keep it
-        return Outcome(not r.errors, cfg=cfg, synced=True, task_note=r.note, task_errors=r.errors,
+        return SaveResult(not r.errors, cfg=cfg, synced=True, task_note=r.note, task_errors=r.errors,
                        need_windows_password=bool(cfg.run_signed_out and r.logon != "Password" and not pw),
                        registered=len(r.registered), removed=len(r.removed))
 
