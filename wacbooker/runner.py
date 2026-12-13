@@ -10,10 +10,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import clock, clubtime, config, creds, mail, notify, paths, results
+from . import clock, clubtime, config, creds, mail, notify, paths, results, session
 from .config import Booking, Config, Login
 from .engine import Engine, RealClock, SiteError, Slot
-from .site import ClubSite
 
 Say = Callable[[str], None]
 
@@ -52,40 +51,6 @@ def run_lock(name: str):
         except OSError:
             pass
         f.close()
-
-
-def make_site(cfg: Config, login: Login, log: Callable[[str], None], browser: str | None = None) -> ClubSite:
-    return ClubSite(login.username, lambda: creds.get_password(login.username),
-                    browser=browser or cfg.browser, show_window=cfg.show_window, log=log)
-
-
-async def start_site(cfg: Config, login: Login, log: Callable[[str], None]) -> ClubSite:
-    """Start the configured browser; if the app's own Chromium won't start, try Edge."""
-    site = make_site(cfg, login, log)
-    try:
-        await site.start()
-        return site
-    except SiteError as e:
-        if cfg.browser != "hidden":
-            raise
-        log(f"{e}; trying Microsoft Edge instead")
-        site = make_site(cfg, login, log, browser="edge")
-        await site.start()
-        return site
-
-
-async def sign_in(site: ClubSite, log: Callable[[str], None], tries: int = 3) -> str:
-    """Sign in the way the booking engine does. If a page comes up wrong, try again
-    5 s and then 10 s later. A wrong password isn't tried again."""
-    for n in range(1, tries + 1):
-        try:
-            return await site.login()
-        except SiteError as e:
-            if e.kind == "login" or n == tries:
-                raise
-            log(f"sign-in try {n} failed: {e}")
-            await asyncio.sleep(5 * n)
-    raise AssertionError("unreachable")
 
 
 # ---------------------------------------------------------------- scheduled run
@@ -302,30 +267,25 @@ async def _run_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, login: L
     if b.also:
         # coordinated logins: one site per login, all sharing this clock
         return await run_group(cfg, b, occ, rc, log, first_courts, found)
+    guard = found.get(login.nickname)
+    first = guard.court if guard else (first_courts or {}).get(login.nickname)
+    if first is not None and not guard:
+        log(f"second session; the first part got court {first}, so it goes first")
+    from .engine import RunResult
     try:
-        site = await start_site(cfg, login, log)
-    except SiteError as e:
-        from .engine import RunResult
+        async with session.open(cfg, login, log) as site:
+            try:
+                res = await Engine(b, occ, site, rc, log=log, first_court=first).run()
+            except Exception as e:  # noqa: BLE001 -- a crash must still leave a result (and keep the guard)
+                log(f"unexpected error: {type(e).__name__}: {e}")
+                res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
+                                          f"({type(e).__name__}). Check your reservations on the club site.")
+            await settle_guard(site, guard, res, b.name, occ.day, login.nickname, log)
+            if res.status == "not_booked":
+                await site.release()
+            return res
+    except session.NotStarted as e:
         return RunResult("not_booked", f"Not booked: {e}. Book on the club site.")
-    try:
-        guard = found.get(login.nickname)
-        first = guard.court if guard else (first_courts or {}).get(login.nickname)
-        if first is not None and not guard:
-            log(f"second session; the first part got court {first}, so it goes first")
-        try:
-            res = await Engine(b, occ, site, rc, log=log, first_court=first).run()
-        except Exception as e:  # noqa: BLE001 -- a crash must still leave a result (and keep the guard)
-            from .engine import RunResult
-            log(f"unexpected error: {type(e).__name__}: {e}")
-            res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
-                                      f"({type(e).__name__}). Check your reservations on the club site.")
-        await settle_guard(site, guard, res, b.name, occ.day, login.nickname, log)
-        if res.status == "not_booked":
-            await site.release()
-        return res
-    finally:
-        keep_family(login, site)
-        await site.close()
 
 
 async def run_group(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log,
@@ -344,28 +304,26 @@ async def run_group(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, lo
         member = b.members[i]
         lg = cfg.login(member.login)
         try:
-            site = await start_site(cfg, lg, log)
-        except SiteError as e:
+            async with session.open(cfg, lg, log) as site:
+                # each line says whose it is: the logins run side by side in one log
+                eng = Engine(b.for_member(member), occ, site, clock,
+                             log=lambda m, who=member.login: log(f"{who}: {m}"), chooser=group.chooser(i),
+                             first_court=first_courts.get(member.login) if first_courts else None)
+                try:
+                    try:
+                        res = await eng.run()
+                    except Exception as e:  # noqa: BLE001 -- a crash must still settle the guard (kept)
+                        log(f"{member.login}: unexpected error: {type(e).__name__}: {e}")
+                        res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
+                                                  f"({type(e).__name__}). Check your reservations on the club site.")
+                    await settle_guard(site, (guards or {}).get(member.login), res, b.name, occ.day,
+                                       member.login, log)
+                finally:
+                    if res.status == "not_booked":
+                        await site.release()
+                        group.release(i)
+        except session.NotStarted as e:
             return RunResult("unsure", f"couldn't open {member.login}'s page: {e}")
-        # each line says whose it is: the logins run side by side in one log
-        eng = Engine(b.for_member(member), occ, site, clock, log=lambda m, who=member.login: log(f"{who}: {m}"),
-                     chooser=group.chooser(i),
-                     first_court=first_courts.get(member.login) if first_courts else None)
-        try:
-            try:
-                res = await eng.run()
-            except Exception as e:  # noqa: BLE001 -- a crash must still settle the guard (kept)
-                log(f"{member.login}: unexpected error: {type(e).__name__}: {e}")
-                res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
-                                          f"({type(e).__name__}). Check your reservations on the club site.")
-            await settle_guard(site, (guards or {}).get(member.login), res, b.name, occ.day,
-                               member.login, log)
-        finally:
-            if res.status == "not_booked":
-                await site.release()
-                group.release(i)
-            keep_family(lg, site)
-            await site.close()
         return res
 
     out = await asyncio.gather(*[one(i) for i in range(len(b.members))])

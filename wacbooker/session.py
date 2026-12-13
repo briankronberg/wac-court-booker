@@ -1,0 +1,77 @@
+"""A club session: one login's browser page on the club site, from start to close.
+
+    async with session.open(cfg, login, log) as site:
+        ...
+
+`open` starts the browser (trying Microsoft Edge if the app's own Chromium won't
+start), hands over the page, and on the way out saves what the page learned about the
+login (its member name and family) and closes it. `start` is the seam: tests put a fake
+site there, the app a real ClubSite.
+"""
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Callable
+
+from . import creds
+from .config import Config, Login
+from .engine import SiteError
+from .site import ClubSite
+
+Log = Callable[[str], None]
+
+
+class NotStarted(SiteError):
+    """The browser didn't start, so no page was opened and nothing was sent."""
+
+
+async def start(cfg: Config, login: Login, log: Log) -> ClubSite:
+    """Start the configured browser for `login`; if the app's own Chromium won't start,
+    try Edge. Raises NotStarted."""
+    site = _make(cfg, login, log)
+    try:
+        await site.start()
+        return site
+    except SiteError as e:
+        if cfg.browser != "hidden":
+            raise NotStarted(str(e)) from e
+        log(f"{e}; trying Microsoft Edge instead")
+    site = _make(cfg, login, log, browser="edge")
+    try:
+        await site.start()
+    except SiteError as e:
+        raise NotStarted(str(e)) from e
+    return site
+
+
+@asynccontextmanager
+async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[ClubSite]:
+    """A started page for `login`, closed on the way out. Raises NotStarted before the
+    body runs if the browser won't start. Signing in is the body's (or the engine's) job."""
+    from .people import keep_family
+    site = await start(cfg, login, log)
+    try:
+        yield site
+    finally:
+        keep_family(login, site)
+        await site.close()
+
+
+async def sign_in(site, log: Log, tries: int = 3) -> str:
+    """Sign in the way the booking engine does. If a page comes up wrong, try again
+    5 s and then 10 s later. A wrong password isn't tried again."""
+    for n in range(1, tries + 1):
+        try:
+            return await site.login()
+        except SiteError as e:
+            if e.kind == "login" or n == tries:
+                raise
+            log(f"sign-in try {n} failed: {e}")
+            await asyncio.sleep(5 * n)
+    raise AssertionError("unreachable")
+
+
+def _make(cfg: Config, login: Login, log: Log, browser: str | None = None) -> ClubSite:
+    return ClubSite(login.username, lambda: creds.get_password(login.username),
+                    browser=browser or cfg.browser, show_window=cfg.show_window, log=log)

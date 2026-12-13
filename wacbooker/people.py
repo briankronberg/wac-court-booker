@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import clubtime, paths
+from . import clubtime, paths, session
 from .config import Config, Login
 from .engine import SiteError
 
@@ -56,60 +56,56 @@ async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
     press Back (which empties the cart again). Never presses Continue to Cart."""
     log = runner._log(f"family {login.nickname}")
     try:
-        site = await runner.start_site(cfg, login, log)
-    except SiteError as e:
+        async with session.open(cfg, login, log) as site:
+            try:
+                await site.login()
+                now = clubtime.now_central()
+                slot = None
+                for days in range(2, 7):
+                    d = (now + timedelta(days=days)).strftime("%m/%d/%Y")
+                    slot = pick_quiet_slot(await site.list_open(d, 30, "singles"), ["any"], now)
+                    if slot:
+                        break
+                if not slot:
+                    say("  No quiet court is open in the next few days to open the participants page with. Try later.")
+                    return None
+                log(f"opening the participants page with {slot.describe()} (not booking it)")
+                await site.stage(slot)
+                if site.family is None:
+                    await site._note_family(15)
+                try:
+                    await site.back_out()
+                    log("pressed Back; the cart is empty again")
+                except SiteError as e:
+                    say(f"  Couldn't press Back ({e}). The court leaves your cart by itself after a few minutes.")
+                if site.family is None:
+                    say("  The participants page didn't show its member list. Try again later.")
+                    return None
+                save_buddies(login.nickname, family=site.family)
+                return site.family
+            except (SiteError, LookupError) as e:
+                say(f"  Couldn't read family members: {e}")
+                return None
+    except session.NotStarted as e:
         say(f"  The browser didn't start: {e}")
         return None
-    try:
-        await site.login()
-        now = clubtime.now_central()
-        slot = None
-        for days in range(2, 7):
-            d = (now + timedelta(days=days)).strftime("%m/%d/%Y")
-            slot = pick_quiet_slot(await site.list_open(d, 30, "singles"), ["any"], now)
-            if slot:
-                break
-        if not slot:
-            say("  No quiet court is open in the next few days to open the participants page with. Try later.")
-            return None
-        log(f"opening the participants page with {slot.describe()} (not booking it)")
-        await site.stage(slot)
-        if site.family is None:
-            await site._note_family(15)
-        try:
-            await site.back_out()
-            log("pressed Back; the cart is empty again")
-        except SiteError as e:
-            say(f"  Couldn't press Back ({e}). The court leaves your cart by itself after a few minutes.")
-        if site.family is None:
-            say("  The participants page didn't show its member list. Try again later.")
-            return None
-        save_buddies(login.nickname, family=site.family)
-        return site.family
-    except (SiteError, LookupError) as e:
-        say(f"  Couldn't read family members: {e}")
-        return None
-    finally:
-        await site.close()
 
 
 async def buddy_list(cfg: Config, login: Login, say: Say) -> list[str] | None:
     log = runner._log(f"buddies {login.nickname}")
     try:
-        site = await runner.start_site(cfg, login, log)
-    except SiteError as e:
+        async with session.open(cfg, login, log) as site:
+            try:
+                await site.login()
+                names = await site.buddies()
+                save_buddies(login.nickname, names)
+                return names
+            except (SiteError, LookupError) as e:
+                say(f"  Couldn't read the buddy list: {e}")
+                return None
+    except session.NotStarted as e:
         say(f"  The browser didn't start: {e}")
         return None
-    try:
-        await site.login()
-        names = await site.buddies()
-        save_buddies(login.nickname, names)
-        return names
-    except (SiteError, LookupError) as e:
-        say(f"  Couldn't read the buddy list: {e}")
-        return None
-    finally:
-        await site.close()
 
 SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv"}
 
@@ -218,6 +214,6 @@ def login_for_host(cfg: Config, host: str) -> str | None:
 
 # Imports from runner and its sibling modules come last, so any of them can be imported
 # first (runner re-exports what these modules define). Names the tests swap out
-# (start_site, keep_family, RealClock, run_group) are looked up on runner at call time.
+# (RealClock, run_group) are looked up on runner at call time.
 from . import runner  # noqa: E402
 from .checks import pick_quiet_slot  # noqa: E402

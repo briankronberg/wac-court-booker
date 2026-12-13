@@ -12,6 +12,7 @@ import threading
 import time
 from typing import Awaitable, Callable
 
+from . import session
 from .config import Config, Login
 from .engine import SiteError
 
@@ -65,7 +66,7 @@ class Live:
         if held:
             await self._drop(login.username)
         say("Signing in to the club site…")
-        site = await runner.start_site(cfg, login, runner._log(f"live {login.nickname}"))
+        site = await session.start(cfg, login, runner._log(f"live {login.nickname}"))
         try:
             await site.login()
         except BaseException:

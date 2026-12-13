@@ -2,6 +2,7 @@
 import asyncio
 from datetime import date
 
+from wacbooker import session
 from wacbooker import engine, runner
 from wacbooker.engine import Engine, day_conflict
 
@@ -97,8 +98,7 @@ def test_test_booking_skips_a_full_day(monkeypatch):
 
     async def start(cfg, login, log):
         return site
-    monkeypatch.setattr(runner, "start_site", start)
-    monkeypatch.setattr(runner, "keep_family", lambda *a: None)
+    monkeypatch.setattr(session, "start", start)
     out = asyncio.run(runner.test_booking(None, None, "singles", [], ["any"], lambda m: None, lambda q: False))
     assert out == "kept" and site.staged.date == d3
 

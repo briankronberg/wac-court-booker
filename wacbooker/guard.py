@@ -5,7 +5,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from . import clock, clubtime, config, notify, results
+from . import clock, clubtime, config, notify, results, session
 from . import site as site_mod
 from .config import Booking, Config
 from .engine import Engine, SiteError, Slot
@@ -83,14 +83,16 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
     claimed: list[int] = []
 
     async def one(m):
-        lg = cfg.login(m.login)
         try:
-            site = await runner.start_site(cfg, lg, log)
-        except SiteError as e:
+            async with session.open(cfg, cfg.login(m.login), log) as site:
+                return await plan_and_book(site, m)
+        except session.NotStarted as e:
             return RunResult("not_booked", f"No guard slot: {e}.")
+
+    async def plan_and_book(site, m):
         res = None
         try:
-            await runner.sign_in(site, log)
+            await session.sign_in(site, log)
             try:
                 rows = [r for r in await site.reservations(date_s, date_s, False)
                         if clubtime.same_day(r.get("date") or "", date_s)]
@@ -135,8 +137,6 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
         finally:
             if res is not None and res.status == "not_booked":
                 await site.release()
-            runner.keep_family(lg, site)
-            await site.close()
 
     out = await asyncio.gather(*[one(m) for m in b.members])
     return {m.login: r for m, r in zip(b.members, out)}
@@ -181,12 +181,10 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
         if g is None or results.guard_settled(b.name, occ.day, m.login, b.login) == "kept":
             continue
         what = f"the guard slot ({runner.span(g.start, g.length)} on Ct {g.court})"
-        lg = cfg.login(m.login)
-        site = None
         try:
-            site = await runner.start_site(cfg, lg, log)
-            await runner.sign_in(site, log)
-            await site.cancel(g)
+            async with session.open(cfg, cfg.login(m.login), log) as site:
+                await session.sign_in(site, log)
+                await site.cancel(g)
         except SiteError as e:
             log(f"backstop couldn't cancel the guard slot: {e}")
             results.outcome(b.name, occ.day, results.GUARD_CANCEL, "failed", str(e)[:200], login=m.login)
@@ -195,14 +193,10 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
             msg = f"Cancelled {what}: the booking's own run didn't settle it."
             results.outcome(b.name, occ.day, results.GUARD_CANCEL, "cancelled", msg, login=m.login)
             notify.toast("Guard slot cancelled", msg)
-        finally:
-            if site is not None:
-                runner.keep_family(lg, site)
-                await site.close()
 
 
 # Imports from runner and its sibling modules come last, so any of them can be imported
 # first (runner re-exports what these modules define). Names the tests swap out
-# (start_site, keep_family, RealClock, run_group) are looked up on runner at call time.
+# (RealClock, run_group) are looked up on runner at call time.
 from . import runner  # noqa: E402
 from .views import past_cut  # noqa: E402
