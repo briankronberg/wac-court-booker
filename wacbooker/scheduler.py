@@ -27,7 +27,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from . import APP_NAME, clubtime, paths
-from .config import Booking, Config
+from .config import Booking, Config, PartKey
 
 # WACB_TASK_FOLDER lets tests use their own folder (e.g. \WAC Court Booker\Test\).
 FOLDER = os.environ.get("WACB_TASK_FOLDER") or f"\\{APP_NAME}\\"
@@ -56,20 +56,8 @@ def run_ps(script: str, stdin: str = "", timeout: float = 120) -> subprocess.Com
                           encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-PRIME_SUFFIX = " (Prime Time part)"
-NEXT_SUFFIX = " (second session)"
-BLOCKER_SUFFIX = " (blocker)"
-
-
-def task_name(booking_name: str, part: str = "main") -> str:
-    name = PREFIX + re.sub(r'[\\/:*?"<>|]', "-", booking_name).strip()
-    if part == "prime":
-        return name + PRIME_SUFFIX
-    if part == "next":
-        return name + NEXT_SUFFIX
-    if part == "blocker":
-        return name + BLOCKER_SUFFIX
-    return name
+def task_name(booking_name: str, part: str = PartKey.MAIN) -> str:
+    return PREFIX + re.sub(r'[\\/:*?"<>|]', "-", booking_name).strip() + PartKey(part).task_suffix
 
 
 def python_for_tasks() -> str:
@@ -79,12 +67,12 @@ def python_for_tasks() -> str:
     return str(w if w.exists() else exe)
 
 
-def run_args(booking_name: str, part: str = "main") -> str:
+def run_args(booking_name: str, part: str = PartKey.MAIN) -> str:
     args = ["-m", "wacbooker"]
     if os.environ.get("WACB_HOME"):
         args += ["--home", os.environ["WACB_HOME"]]
     args += ["run", "--booking", booking_name]
-    if part != "main":
+    if part != PartKey.MAIN:
         args += ["--part", part]
     return subprocess.list2cmdline(args)
 

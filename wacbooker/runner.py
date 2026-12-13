@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from . import clubtime, config, creds, mail, notify, partrun, paths, results, session
-from .config import Booking
+from .config import Booking, PartKey
 
 Say = Callable[[str], None]
 
@@ -50,7 +50,7 @@ def run_lock(name: str):
 # ---------------------------------------------------------------- scheduled run
 
 
-def run_and_report(name: str, part: str = "main") -> int:
+def run_and_report(name: str, part: str = PartKey.MAIN) -> int:
     """What the scheduled task runs: the booking run, then (when email is set up) one
     plain email with what its notifications said, and the engine's timing lines under a
     details divider. A guard-slot run emails unless its guard slot was booked: then
@@ -77,7 +77,7 @@ def run_and_report(name: str, part: str = "main") -> int:
         lg.removeHandler(grab)
     # A booked guard slot is reported by the booking's own run; anything else from the
     # guard run (no court free, an error) is worth an email before the main window.
-    if not seen or (part == "blocker" and all(t == "Guard slot booked" for t, _ in seen)):
+    if not seen or (part == PartKey.GUARD and all(t == "Guard slot booked" for t, _ in seen)):
         return rc
     _, cfg = config.load()
     if not cfg.ok or not mail.configured(cfg):
@@ -92,9 +92,9 @@ def run_and_report(name: str, part: str = "main") -> int:
 
 
 
-def run_booking(name: str, part: str = "main") -> int:
-    label ={"prime": " (Prime Time part)", "next": " (second session)", "blocker": " (guard slot)"}.get(part, "")
-    log = notify.tagged(name + label)
+def run_booking(name: str, part: str = PartKey.MAIN) -> int:
+    part = PartKey(part)
+    log = notify.tagged(name + part.label)
     doc, cfg = config.load()
     if not cfg.ok:
         msg = "Not booked: bookings.yaml has a mistake. Open WAC Court Booker to fix it."
@@ -136,14 +136,14 @@ def run_booking(name: str, part: str = "main") -> int:
         return 0
     pb = b.for_part(part)
     first_courts = None
-    if part == "next":
+    if part == PartKey.NEXT:
         # The first part runs before this one, so its court isn't known yet: partrun.run
         # calls this once it has waited. A second session still books when the first part
         # wasn't booked, so members without one are left out.
         def first_courts():
             got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             return {l: c for l, c in got.items() if c is not None}
-    if part == "prime":
+    if part == PartKey.PRIME:
         # Only makes sense next to the first part: each login's court from it goes first.
         got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
         first_courts = {l: c for l, c in got.items() if c is not None}
@@ -165,10 +165,10 @@ def run_booking(name: str, part: str = "main") -> int:
         results.outcome(name, occ.day, part, "not_booked", msg)
         notify.toast("Not booked", msg)
         return 1
-    if part == "blocker":
+    if part == PartKey.GUARD:
         # The guard run has its own lock: the main task starts while this one still runs.
         try:
-            with run_lock(name + " (blocker)"):
+            with run_lock(name + PartKey.GUARD.task_suffix):
                 keep_awake(True)
                 try:
                     out = asyncio.run(_guard_async(cfg, b, occ, log))
@@ -185,12 +185,12 @@ def run_booking(name: str, part: str = "main") -> int:
             return 1
         return rc
     guards = None
-    if part == "main" and b.blocker:
+    if part == PartKey.MAIN and b.blocker:
         # Looked up after the wait: the guard run may still be going when this task starts.
         def guards():
             return {m.login: results.guard_slot(name, occ.day, m.login, b.login) for m in b.members}
     try:
-        with run_lock(name + label):  # each part has its own lock: the main run holds `name`
+        with run_lock(name + part.label):  # each part has its own lock: the main run holds `name`
             keep_awake(True)
             try:
                 out = asyncio.run(partrun.run(cfg, pb, occ, log, first_courts, guards))
@@ -208,8 +208,8 @@ def run_booking(name: str, part: str = "main") -> int:
 def _report(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> int:
     """Record each login's outcome and show one notification for the part."""
     all_booked = all(r.booked for r in out.values())
-    pp = next((p for p in b.parts if p.key == "prime"), None)
-    if pp is not None and part == "main" and all_booked:
+    pp = b.find_part(PartKey.PRIME)
+    if pp is not None and part == PartKey.MAIN and all_booked:
         po = clubtime.window_open(clubtime.slot_start(occ.day, pp.time), pp.lead)
         note = (f" The Prime Time part ({clubtime.fmt_span(pp.time, pp.length)}) books 24 hours ahead, "
                 f"{clubtime.fmt_when(po)}.")
@@ -218,7 +218,8 @@ def _report(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> 
     for m in b.members:
         results.attempt(b.name, occ.day, part, out[m.login], login=m.login)
     title, body = partrun.summary(b, out)
-    title += {"prime": " (Prime Time part)", "next": " (second session)"}.get(part, "")
+    if part != PartKey.GUARD:
+        title += PartKey(part).label
     notify.toast(title, body)
     log(f"done: {body}")
     return 0 if all_booked else 1
