@@ -261,12 +261,12 @@ A setting in the menu (**Logins → Browser**, and in `bookings.yaml` as `browse
 - **Hidden browser:** the author's system runs a visible browser. The site may behave differently with no window. Test this first; the Edge and Chrome settings (with an optional visible window) are the fallback.
 - **Work PCs:** forced sign-outs, blocked stored passwords and sleep policies may stop runs. The app reports what the PC allows during setup.
 - **PC off:** a PC that's shut down misses its run. The menu shows the next run time so people know when to leave it on.
-- **Club terms of use:** the repo stays private and is shared only with members you invite.
+- **Club terms of use:** the repo is public. It holds no club data or passwords, and each member books with their own club login.
 - **Login form fields:** whether the club login is a member number, an email or a username. To confirm while building the login test.
 
 ## Repo and release
 
-- Private GitHub repo `wac-court-booker` on the author's account. Friends are added as collaborators or get the release zip.
+- Public GitHub repo `wac-court-booker` on the author's account. Members install from the release zip on the releases page.
 - Command: `wac-booker`. Start-menu entry: **WAC Court Booker**.
 - First release: Windows only, versioned from 0.1.0.
 
