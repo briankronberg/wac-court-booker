@@ -104,11 +104,8 @@ class WebApp(JobsMixin):
         }
 
     def results(self, show_all: bool = False) -> dict:
-        if show_all:
-            rows, hidden = results.recent(40), 0
-        else:
-            rows, hidden = results.shown(40)
-        rows = list(reversed(results.folded(rows)))
+        rows, hidden = results.shown(40, everything=show_all)
+        rows = list(reversed(rows))
         out = []
         for r in rows:
             try:

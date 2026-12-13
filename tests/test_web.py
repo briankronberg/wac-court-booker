@@ -407,7 +407,7 @@ def test_send_test_email_reports_the_outcome(monkeypatch):
 
 def test_clear_hides_runs_from_what_happened_but_keeps_the_history(srv):
     from wacbooker import paths, results
-    results.record("run", "Sat 7:00", "booked", "Ct 5")
+    results.note("Sat 7:00", "booked", "Ct 5")
     _, r = call(srv, "/api/results")
     assert [x["message"] for x in r["results"]] == ["Ct 5"] and r["hidden"] == 0 and not r["cleared"]
     _, ok = call(srv, "/api/results/clear", {})
@@ -426,12 +426,12 @@ def test_clear_hides_runs_from_what_happened_but_keeps_the_history(srv):
 def test_runs_after_a_clear_still_show(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     from wacbooker import results
-    results.record("run", "Sat 7:00", "booked", "old")
+    results.note("Sat 7:00", "booked", "old")
     results.clear_view("2000-01-01T00:00:00+00:00")  # before every run: nothing hidden
     assert [x["message"] for x in results.shown()[0]] == ["old"]
     results.clear_view()
     import time; time.sleep(1.1)
-    results.record("run", "Sat 7:00", "booked", "new")
+    results.note("Sat 7:00", "booked", "new")
     rows, hidden = results.shown()
     assert [x["message"] for x in rows] == ["new"] and hidden == 1
 
@@ -444,7 +444,7 @@ def test_guard_rows_fold_into_the_booking_they_belong_to():
          "login": "me", "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
     b = {"kind": "run", "booking": "Sat", "day": "2026-12-19", "part": "main", "status": "booked", "login": "me",
          "message": "Booked: Ct 5, Sat 12/19 7:00 AM, 90 min Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
-    assert results.folded([g, b]) == [b]
+    assert results._folded([g, b]) == [b]
     # the backstop's own cancel (no booking row says it) stays
     lone = {**g, "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 6)."}
-    assert results.folded([lone, b]) == [lone, b]
+    assert results._folded([lone, b]) == [lone, b]

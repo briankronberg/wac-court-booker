@@ -39,30 +39,6 @@ def plan_blocker(avail: dict, day, now: datetime, main_start: int, court_order: 
     return None
 
 
-def guard_slot(name: str, day, login: str, own: str) -> Slot | None:
-    """The guard slot `login` booked for `day`, if it's still there (not cancelled).
-    Records without a login are the booking's own login's (`own`)."""
-    for r in reversed(results.recent(300)):
-        if (r.get("kind") == "run" and r.get("booking") == name and r.get("day") == day.isoformat()
-                and r.get("login", own) == login):
-            if r.get("part") == "blocker-cancel" and r.get("status") == "cancelled":
-                return None
-            if r.get("part") == "blocker":
-                if r.get("status") != "booked" or r.get("start") is None:
-                    return None
-                return Slot(day.strftime("%m/%d/%Y"), int(r["start"]), int(r["length"]), int(r["court"]))
-    return None
-
-
-def guard_settled(name: str, day, login: str, own: str) -> str | None:
-    """The latest 'blocker-cancel' status for `login`'s guard slot on `day`
-    ('cancelled', 'failed' or 'kept'), or None if no run has settled it."""
-    for r in reversed(results.recent(300)):
-        if (r.get("kind") == "run" and r.get("booking") == name and r.get("day") == day.isoformat()
-                and r.get("login", own) == login and r.get("part") == "blocker-cancel"):
-            return r.get("status")
-    return None
-
 
 async def settle_guard(site, guard: Slot | None, res, name: str, day, login: str, log) -> None:
     """After the booking's outcome, in the same session: cancel the guard slot (a week
@@ -74,20 +50,17 @@ async def settle_guard(site, guard: Slot | None, res, name: str, day, login: str
     if res.status == "unsure":
         note = (f" Kept {what} in case this booking went through: check the club site and "
                 f"cancel it there if you don't need it.")
-        results.record("run", name, "kept", note.strip(), part="blocker-cancel",
-                       day=day.isoformat(), login=login)
+        results.outcome(name, day, results.GUARD_CANCEL, "kept", note.strip(), login=login)
     else:
         try:
             await site.cancel(guard)
         except SiteError as e:
             log(f"couldn't cancel the guard slot: {e}")
             note = f" Couldn't cancel {what}: cancel it on the club site."
-            results.record("run", name, "failed", str(e)[:200], part="blocker-cancel",
-                           day=day.isoformat(), login=login)
+            results.outcome(name, day, results.GUARD_CANCEL, "failed", str(e)[:200], login=login)
         else:
             note = f" Cancelled {what}."
-            results.record("run", name, "cancelled", note.strip(), part="blocker-cancel",
-                           day=day.isoformat(), login=login)
+            results.outcome(name, day, results.GUARD_CANCEL, "cancelled", note.strip(), login=login)
     res.guard_note = note
     res.message += note
 
@@ -175,10 +148,7 @@ def _finish_guard(b: Booking, occ: clubtime.Occurrence, out: dict, log) -> int:
     lines = []
     for m in b.members:
         r = out[m.login]
-        results.record("run", b.name, r.status, r.message, part="blocker", day=occ.day.isoformat(),
-                       login=m.login, court=r.slot.court if r.slot else None,
-                       start=r.slot.start if r.slot else None, length=r.slot.length if r.slot else None,
-                       slot=r.slot.describe() if r.slot else "")
+        results.attempt(b.name, occ.day, results.GUARD, r, login=m.login)
         if r.booked:
             lines.append(f"Guard slot booked: {r.slot.describe()}" + (f" for {m.login}" if b.also else ""))
         else:
@@ -207,8 +177,8 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
         log(f"checking back on the guard slot at {clubtime.fmt_when(w_main + BACKSTOP_AFTER)}")
         await asyncio.sleep(wait)
     for m in b.members:
-        g = guard_slot(b.name, occ.day, m.login, b.login)
-        if g is None or guard_settled(b.name, occ.day, m.login, b.login) == "kept":
+        g = results.guard_slot(b.name, occ.day, m.login, b.login)
+        if g is None or results.guard_settled(b.name, occ.day, m.login, b.login) == "kept":
             continue
         what = f"the guard slot ({runner.span(g.start, g.length)} on Ct {g.court})"
         lg = cfg.login(m.login)
@@ -219,13 +189,11 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
             await site.cancel(g)
         except SiteError as e:
             log(f"backstop couldn't cancel the guard slot: {e}")
-            results.record("run", b.name, "failed", str(e)[:200], part="blocker-cancel",
-                           day=occ.day.isoformat(), login=m.login)
+            results.outcome(b.name, occ.day, results.GUARD_CANCEL, "failed", str(e)[:200], login=m.login)
             notify.toast("Check your bookings", f"Couldn't cancel {what}: cancel it on the club site.")
         else:
             msg = f"Cancelled {what}: the booking's own run didn't settle it."
-            results.record("run", b.name, "cancelled", msg, part="blocker-cancel",
-                           day=occ.day.isoformat(), login=m.login)
+            results.outcome(b.name, occ.day, results.GUARD_CANCEL, "cancelled", msg, login=m.login)
             notify.toast("Guard slot cancelled", msg)
         finally:
             if site is not None:
