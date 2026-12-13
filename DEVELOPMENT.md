@@ -22,6 +22,8 @@ It zips the working tree the way a release is laid out, then starts a throwaway 
 
 Release: bump the version, record it in CHANGELOG.md, merge to `main`, then `git archive --format=zip --prefix=wac-court-booker-<version>/ -o dist\wac-court-booker-<version>.zip v<version>` on the tag, and attach the zip to a GitHub release (`gh release create`). The zip leaves out what .gitattributes marks export-ignore (tests, docs, this file, CHANGELOG.md), so users see only the app, setup, README.md and DESIGN.md. Release notes say what changed for the user: install steps and features, nothing about testing.
 
+Module layout: `runner.py` is the scheduled run (one login or a group). The guard slot is in `guard.py`, Book Now in `booknow.py`, buddies/family/player names in `people.py`, the read-only court and reservation views in `views.py`, and the menu's checks in `checks.py`. `runner` re-exports all of their names. `site.py` is `ClubSite` (browser, sign-in, buddies) with its grid, booking and report/cancel methods mixed in from `sitegrid.py`, `sitebook.py` and `sitereport.py`. The addresses, page scripts and page parsers are in `sitedata.py`. `web.py` is `WebApp` and the server, with `webviews.py` (plain-words views), `webjobs.py` (background jobs) and `webhttp.py` (request handler). Code moved out of `runner` calls `runner.start_site`, `runner.keep_family`, `runner.RealClock` and `runner.run_group` through `runner`, because tests patch those names there.
+
 Rules: never run a real booking or cancel without the account holder's OK for that run; never print or log passwords. Keep `pyproject.toml` and `wacbooker/__init__.py` on the same version and record changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## The app's page
