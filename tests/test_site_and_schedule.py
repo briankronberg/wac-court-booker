@@ -167,3 +167,11 @@ def test_install_without_bookings_or_with_a_broken_config_registers_nothing(monk
     assert scheduler.refresh(SimpleNamespace(ok=True, errors=[]), have_config=False)[0]
     ok, msg = scheduler.refresh(SimpleNamespace(ok=False, errors=["line 3"]), have_config=True)
     assert not ok and "line 3" in msg and calls == []
+
+
+def test_remove_all_passes_the_folder_as_data_not_code(monkeypatch):
+    seen = []
+    monkeypatch.setattr(scheduler, "run_ps", lambda script, stdin="", timeout=120: seen.append((script, stdin)))
+    scheduler.remove_all("\\WAC Court Booker\\Test'; Remove-Item x; '\\")
+    script, stdin = seen[0]
+    assert "Remove-Item x" not in script and "Remove-Item x" in stdin
