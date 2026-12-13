@@ -126,3 +126,12 @@ def test_prime_part_follows_the_first_part(tmp_path, monkeypatch):
     assert results.first_part_court("b", day, "me", "me") == 4
     results.outcome("b", day + timedelta(days=7), "main", "not_booked", "Not booked")
     assert results.first_part_court("b", day + timedelta(days=7), "me", "me") is None
+
+
+def test_a_part_has_its_own_court_list():
+    from wacbooker.config import Booking
+    b = Booking(name="x", login="me", play="singles", partners=["Pat Lee"], day=5, time=540, length=60,
+                courts=[5, 4])
+    pb = b.for_part()
+    pb.courts.append("any")
+    assert b.courts == [5, 4]

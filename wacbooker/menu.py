@@ -169,7 +169,7 @@ class App:
             self.show_sync(self.changes.sync(self.cfg))
 
     @staticmethod
-    def show_sync(out: change.Outcome) -> None:
+    def show_sync(out: change.SaveResult) -> None:
         if out.task_problem:
             say(f"  {out.task_problem}")
             return

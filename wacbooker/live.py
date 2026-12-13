@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Awaitable, Callable
 
-from . import session
+from . import notify, people, session
 from .config import Config, Login
 from .engine import SiteError
 
@@ -44,10 +44,9 @@ class Live:
         return fut.result(timeout)
 
     async def _use(self, cfg: Config, login: Login, fn, say, retry: bool = True):
-        from . import runner
         async with self._lock:
             for attempt in ((1, 2) if retry else (2,)):
-                site = await self._session(cfg, login, say, runner)
+                site = await self._session(cfg, login, say)
                 try:
                     out = await fn(site)
                     self.sessions[login.username] = (site, cfg.browser, time.monotonic())
@@ -59,7 +58,7 @@ class Live:
                         raise
                     notify.tagged(f"live {login.nickname}")(f"session failed ({e}); starting a new one")
 
-    async def _session(self, cfg: Config, login: Login, say, runner):
+    async def _session(self, cfg: Config, login: Login, say):
         held = self.sessions.get(login.username)
         if held and held[1] == cfg.browser and time.monotonic() - held[2] < self.idle:
             return held[0]
@@ -72,7 +71,7 @@ class Live:
         except BaseException:
             await site.close()
             raise
-        runner.keep_member(login, site)
+        people.keep_member(login, site)
         self.sessions[login.username] = (site, cfg.browser, time.monotonic())
         return site
 

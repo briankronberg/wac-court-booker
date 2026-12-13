@@ -201,7 +201,7 @@ A setting in the menu (**Logins → Browser**, and in `bookings.yaml` as `browse
 ## Coordinated logins
 
 - A booking's `also:` list adds more logins (each with its own partners) that book the same time with the same courts and lengths. `Booking.members` is the booking's own login first, then those.
-- One scheduled task runs them all at once (`runner.run_group`): one browser per login, each with its own throwaway profile (two Edge or Chrome sessions never share one), one shared clock, and a `group.Group` that hands out different courts. With nobody placed yet it takes the best block of courts in a row; once someone has a court, the others sit next to it when they can (same bank, one apart).
+- One scheduled task runs them all at once (`partrun.book`): one browser per login, each with its own throwaway profile (two Edge or Chrome sessions never share one), one shared clock, and a `group.Group` that hands out different courts. With nobody placed yet it takes the best block of courts in a row; once someone has a court, the others sit next to it when they can (same bank, one apart).
 - Each login gets one line in results.jsonl (`login=`), and the group gets one notification. A Prime Time part or a second session puts each login's own court from the first part first.
 
 ## Second session (back-to-back)
