@@ -140,3 +140,30 @@ def test_weekly_trigger_that_fires_after_its_week_already_ran_stays_quiet(tmp_pa
     results.record("run", "Sat", "booked", "Booked", part="main", day=d.isoformat())
     assert runner.already_ran("Sat", d, "main")
     assert not runner.already_ran("Sat", d, "next")
+
+
+def _sync_spy(monkeypatch, tasks):
+    calls = []
+    monkeypatch.setattr(scheduler, "status", lambda folder=scheduler.FOLDER: tasks)
+    monkeypatch.setattr(scheduler, "sync", lambda cfg, pw=None, folder=scheduler.FOLDER, **k: calls.append(pw)
+                        or scheduler.SyncResult(True, "InteractiveToken", ["a", "b"], [], [], ""))
+    return calls
+
+
+def test_install_refreshes_signed_in_tasks(monkeypatch):
+    calls = _sync_spy(monkeypatch, [{"name": "a", "logon": "Interactive"}])
+    ok, msg = scheduler.refresh(SimpleNamespace(ok=True, errors=[]), have_config=True)
+    assert ok and calls == [None] and "refreshed (2)" in msg
+
+
+def test_install_leaves_signed_out_tasks_alone(monkeypatch):
+    calls = _sync_spy(monkeypatch, [{"name": "a", "logon": "Password"}])
+    ok, msg = scheduler.refresh(SimpleNamespace(ok=True, errors=[]), have_config=True)
+    assert ok and calls == [] and "Save" in msg
+
+
+def test_install_without_bookings_or_with_a_broken_config_registers_nothing(monkeypatch):
+    calls = _sync_spy(monkeypatch, [])
+    assert scheduler.refresh(SimpleNamespace(ok=True, errors=[]), have_config=False)[0]
+    ok, msg = scheduler.refresh(SimpleNamespace(ok=False, errors=["line 3"]), have_config=True)
+    assert not ok and "line 3" in msg and calls == []

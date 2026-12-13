@@ -358,6 +358,27 @@ def sync(cfg: Config, windows_password: str | None = None, folder: str = FOLDER,
                       list(res.get("removed") or []), errors, note)
 
 
+def refresh(cfg: Config, have_config: bool, folder: str = FOLDER) -> tuple[bool, str]:
+    """Rebuild the tasks after an install, so new start times and the daylight-saving
+    triggers take effect without a settings save. Tasks that run signed out need the
+    Windows password to re-save, so those are left alone. (ok, message)"""
+    if not have_config:
+        return True, "No bookings yet; no tasks to refresh."
+    if not cfg.ok:
+        return False, "bookings.yaml has a problem, so the tasks weren't refreshed: " + "; ".join(cfg.errors)[:300]
+    try:
+        current = status(folder)
+    except Exception as e:  # noqa: BLE001
+        return False, f"couldn't read the scheduled tasks ({str(e)[:160]})"
+    if any(t.get("logon") == "Password" for t in current):
+        return True, ("The tasks run while signed out, which needs your Windows password to re-save. "
+                      "Open the app and press Save once to refresh them.")
+    r = sync(cfg, None, folder)
+    if not r.ok:
+        return False, "refreshing the tasks failed: " + "; ".join(r.errors)[:300]
+    return True, f"Scheduled tasks refreshed ({len(r.registered)})."
+
+
 STATUS_PS = r"""
 $folder = [Console]::In.ReadToEnd().Trim()
 $rows = @(Get-ScheduledTask -TaskPath $folder -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -eq $folder } | ForEach-Object {
