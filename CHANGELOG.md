@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.8
+
+- **No wrong "PC was off" notice in the spring daylight-saving week.** If that week's early run stopped because a login had no saved password, the weekly task that fires an hour later didn't see it and said the PC was off. It now sees the earlier run and stays quiet.
+- **Code reorganised, no change in what it does.** The three largest files are split into smaller ones, and the booking settings are read by one small helper each.
+- **Tidy-ups:** a safer way of removing scheduled tasks, one calendar tooltip escaped like the rest, current design notes, and a SECURITY.md that says how to report a problem privately.
+
 ## 0.7.7
 
 - **Installing a new version updates the scheduled tasks.** Until now the tasks kept their old start times until you saved something in the app, so after 0.7.6 they still started at 3:45, 4:45 and 6:15 AM. Setup now re-saves them, which also renews the daylight-saving triggers each time you update. Tasks set to run while signed out need your Windows password to re-save, so setup leaves those alone and says to press Save in the app.
