@@ -161,7 +161,7 @@ class JobsMixin:
                 raise UserError(f"Book Now isn't open yet: {why}.")
             if not body.get("confirmed"):
                 raise UserError("Confirm the booking first.")
-            return lambda: asyncio.run(runner.book_now(cfg, b, login, say)) == "booked"
+            return lambda: asyncio.run(runner.book_now(cfg, b, say)) == "booked"
         if kind == "reservations":
             try:
                 frm, to = date.fromisoformat(str(body.get("from"))), date.fromisoformat(str(body.get("to")))

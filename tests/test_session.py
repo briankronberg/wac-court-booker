@@ -8,8 +8,8 @@ import pytest
 from fakes import FakeClock, FakeSite, occurrence
 from test_book_now import one_off
 from test_run_group import CFG, cfg_from
-from wacbooker import runner, session
-from wacbooker.config import Login
+from wacbooker import partrun, runner, session
+from wacbooker.config import Config, Login
 from wacbooker.engine import SiteError
 
 LOGIN = Login("me", "jsmith")
@@ -68,7 +68,7 @@ async def _no_browser(cfg, login, log):
     raise session.NotStarted("the browser didn't start")
 
 
-def test_a_group_login_whose_browser_wont_start_is_unsure_and_the_other_still_books(tmp_path, monkeypatch):
+def test_a_group_login_whose_browser_wont_start_is_not_booked_and_the_other_still_books(tmp_path, monkeypatch):
     cfg = cfg_from(tmp_path, CFG)
     b = cfg.booking("Tuesday together")
     occ = occurrence()
@@ -79,14 +79,16 @@ def test_a_group_login_whose_browser_wont_start_is_unsure_and_the_other_still_bo
             raise session.NotStarted("the browser didn't start")
         return FakeSite(clock, clock.now(), gate_s=0, open_courts={90: [3, 4, 5]})
     monkeypatch.setattr(session, "start", start)
-    out = asyncio.run(runner.run_group(cfg, b, occ, clock, lambda m: None))
+    out = asyncio.run(partrun.book(cfg, b, occ, clock, lambda m: None))
     assert out["me"].status == "booked"
-    assert out["partner"].status == "unsure" and "couldn't open partner's page" in out["partner"].message
+    # nothing was sent for that login, so it's plainly not booked
+    assert out["partner"].status == "not_booked" and "the browser didn't start" in out["partner"].message
 
 
 def test_book_now_says_when_the_browser_wont_start(monkeypatch):
     monkeypatch.setattr(session, "start", _no_browser)
     said = []
     clock = FakeClock(0.0)
-    out = asyncio.run(runner.book_now(None, one_off(3, 18 * 60), LOGIN, said.append, clock))
-    assert out == "not_booked" and said == ["Not booked: the browser didn't start."]
+    cfg = Config(logins=[LOGIN])
+    out = asyncio.run(runner.book_now(cfg, one_off(3, 18 * 60), said.append, clock))
+    assert out == "not_booked" and said[-1] == "Not booked: the browser didn't start. Book on the club site."

@@ -6,9 +6,10 @@ import re
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import clubtime, paths, session
+from . import clubtime, notify, paths, session
 from .config import Config, Login
 from .engine import SiteError
+from .checks import pick_quiet_slot
 
 Say = Callable[[str], None]
 
@@ -54,7 +55,7 @@ async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
     """Family members are only listed on the participants page, which opens once a
     court is in the cart. Put a quiet 30-minute slot in the cart, read the list,
     press Back (which empties the cart again). Never presses Continue to Cart."""
-    log = runner._log(f"family {login.nickname}")
+    log = notify.tagged(f"family {login.nickname}")
     try:
         async with session.open(cfg, login, log) as site:
             try:
@@ -92,7 +93,7 @@ async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
 
 
 async def buddy_list(cfg: Config, login: Login, say: Say) -> list[str] | None:
-    log = runner._log(f"buddies {login.nickname}")
+    log = notify.tagged(f"buddies {login.nickname}")
     try:
         async with session.open(cfg, login, log) as site:
             try:
@@ -210,10 +211,3 @@ def login_for_host(cfg: Config, host: str) -> str | None:
         if " ".join(((saved.get(lg.nickname) or {}).get("member") or "").split()).casefold() == key:
             return lg.nickname
     return None
-
-
-# Imports from runner and its sibling modules come last, so any of them can be imported
-# first (runner re-exports what these modules define). Names the tests swap out
-# (RealClock, run_group) are looked up on runner at call time.
-from . import runner  # noqa: E402
-from .checks import pick_quiet_slot  # noqa: E402

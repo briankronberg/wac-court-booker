@@ -10,16 +10,10 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import clock, clubtime, config, creds, mail, notify, paths, results, session
-from .config import Booking, Config, Login
-from .engine import Engine, RealClock, SiteError, Slot
+from . import clubtime, config, creds, mail, notify, partrun, paths, results, session
+from .config import Booking
 
 Say = Callable[[str], None]
-
-
-def _log(prefix: str) -> Callable[[str], None]:
-    lg = notify.logger()
-    return lambda m: lg.info(f"[{prefix}] {m}")
 
 
 def keep_awake(on: bool = True) -> None:
@@ -54,10 +48,6 @@ def run_lock(name: str):
 
 
 # ---------------------------------------------------------------- scheduled run
-
-def span(start: int, length: int) -> str:
-    return f"{clubtime.fmt_time(start)} to {clubtime.fmt_time(start + length)}"
-
 
 
 def run_and_report(name: str, part: str = "main") -> int:
@@ -104,7 +94,7 @@ def run_and_report(name: str, part: str = "main") -> int:
 
 def run_booking(name: str, part: str = "main") -> int:
     label ={"prime": " (Prime Time part)", "next": " (second session)", "blocker": " (guard slot)"}.get(part, "")
-    log = _log(name + label)
+    log = notify.tagged(name + label)
     doc, cfg = config.load()
     if not cfg.ok:
         msg = "Not booked: bookings.yaml has a mistake. Open WAC Court Booker to fix it."
@@ -147,39 +137,25 @@ def run_booking(name: str, part: str = "main") -> int:
     pb = b.for_part(part)
     first_courts = None
     if part == "next":
-        # The first part runs before this one, so its court isn't known yet: _run_async
+        # The first part runs before this one, so its court isn't known yet: partrun.run
         # calls this once it has waited. A second session still books when the first part
         # wasn't booked, so members without one are left out.
         def first_courts():
             got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             return {l: c for l, c in got.items() if c is not None}
     if part == "prime":
-        # Only makes sense next to the first part: same court if it can.
-        if b.also:
-            # coordinated logins: each login's own court from the first part goes first for it
-            first_courts = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
-            if all(c is None for c in first_courts.values()):
-                msg = (f"Didn't book the Prime Time part ({span(pb.time, pb.length)} "
-                       f"{occ.day:%a %m/%d}): the first part wasn't booked.")
-                log(msg)
-                results.outcome(name, occ.day, part, "skipped", msg)
-                return 0
-            first_courts = {l: c for l, c in first_courts.items() if c is not None}
-            if first_courts:
-                log(f"second part; each login's first part went first: {first_courts}")
-        else:
-            got = results.first_part_court(name, occ.day, b.login, b.login)
-            if got is None:
-                msg = (f"Didn't book the Prime Time part ({span(pb.time, pb.length)} "
-                       f"{occ.day:%a %m/%d}): the first part wasn't booked.")
-                log(msg)
-                results.outcome(name, occ.day, part, "skipped", msg)
-                return 0
-            pb.courts = [got] + [c for c in b.courts if c != got]
-            if "any" not in pb.courts:
-                pb.courts.append("any")
-            log(f"Prime Time part; the first part got court {got}, so it goes first")
-    login = cfg.login(b.login)
+        # Only makes sense next to the first part: each login's court from it goes first.
+        got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
+        first_courts = {l: c for l, c in got.items() if c is not None}
+        if not first_courts:
+            msg = (f"Didn't book the Prime Time part ({clubtime.fmt_span(pb.time, pb.length)} "
+                   f"{occ.day:%a %m/%d}): the first part wasn't booked.")
+            log(msg)
+            results.outcome(name, occ.day, part, "skipped", msg)
+            return 0
+        if "any" not in pb.courts:
+            pb.courts.append("any")
+        log(f"Prime Time part; the first part's courts go first: {first_courts}")
     missing = [m.login for m in b.members if not creds.has_password(cfg.login(m.login).username)]
     if missing:
         who = " and ".join(f"'{n}'" for n in missing)
@@ -217,8 +193,7 @@ def run_booking(name: str, part: str = "main") -> int:
         with run_lock(name + label):  # each part has its own lock: the main run holds `name`
             keep_awake(True)
             try:
-                extra = (guards,) if guards else ()  # only a main part with a guard passes it on
-                res = asyncio.run(_run_async(cfg, pb, occ, login, log, first_courts, *extra))
+                out = asyncio.run(partrun.run(cfg, pb, occ, log, first_courts, guards))
             finally:
                 keep_awake(False)
     except RuntimeError as e:
@@ -227,125 +202,25 @@ def run_booking(name: str, part: str = "main") -> int:
         results.outcome(name, occ.day, part, "not_booked", msg)
         notify.toast("Not booked", msg)
         return 1
-    if b.also:
-        # one result per member, one toast for the group
-        return _finish_group(b, part, occ, res, log)
-    title = {"booked": "Booked", "unsure": "Check your bookings"}.get(res.status, "Not booked")
+    return _report(b, part, occ, out, log)
+
+
+def _report(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> int:
+    """Record each login's outcome and show one notification for the part."""
+    all_booked = all(r.booked for r in out.values())
     pp = next((p for p in b.parts if p.key == "prime"), None)
-    if pp is not None and part == "main" and res.booked:
+    if pp is not None and part == "main" and all_booked:
         po = clubtime.window_open(clubtime.slot_start(occ.day, pp.time), pp.lead)
-        res.message += (f" The Prime Time part ({span(pp.time, pp.length)}) books 24 hours ahead, "
-                        f"{clubtime.fmt_when(po)}.")
-    elif part == "prime":
-        title += " (Prime Time part)"
-    elif part == "next":
-        title += " (second session)"
-    results.attempt(name, occ.day, part, res)
-    notify.toast(title, res.message)
-    log(f"done: {res.status}: {res.message}")
-    return 0 if res.booked else 1
-
-
-async def _run_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, login: Login, log,
-                     first_courts: dict | None = None, guards=None):
-    offset, src = clock.measure()
-    offset = offset or 0.0
-    log(f"target {clubtime.fmt_when(occ.start)}, window {occ.window:%m/%d %H:%M:%S} Central; "
-        f"PC clock correction {offset:+.2f}s ({src})")
-    rc = RealClock(offset, measure=clock.server_offset)
-    wait = occ.window.timestamp() - clubtime.STAGE_LEAD.total_seconds() - rc.now()
-    if wait > 0:
-        log(f"waiting {wait / 60:.0f} min until 15 minutes before the window")
-        await asyncio.sleep(wait)
-    if callable(first_courts):  # a second session: the first part's court, looked up now it has run
-        first_courts = first_courts() or None
-    found = {k: v for k, v in (guards() if guards else {}).items() if v is not None}
-    if found:
-        log("guard slots, cancelled once the booking is settled: "
-            + ", ".join(f"{k} {v.describe()}" for k, v in found.items()))
-        first_courts = {**{k: v.court for k, v in found.items()}, **(first_courts or {})}
-    if b.also:
-        # coordinated logins: one site per login, all sharing this clock
-        return await run_group(cfg, b, occ, rc, log, first_courts, found)
-    guard = found.get(login.nickname)
-    first = guard.court if guard else (first_courts or {}).get(login.nickname)
-    if first is not None and not guard:
-        log(f"second session; the first part got court {first}, so it goes first")
-    from .engine import RunResult
-    try:
-        async with session.open(cfg, login, log) as site:
-            try:
-                res = await Engine(b, occ, site, rc, log=log, first_court=first).run()
-            except Exception as e:  # noqa: BLE001 -- a crash must still leave a result (and keep the guard)
-                log(f"unexpected error: {type(e).__name__}: {e}")
-                res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
-                                          f"({type(e).__name__}). Check your reservations on the club site.")
-            await settle_guard(site, guard, res, b.name, occ.day, login.nickname, log)
-            if res.status == "not_booked":
-                await site.release()
-            return res
-    except session.NotStarted as e:
-        return RunResult("not_booked", f"Not booked: {e}. Book on the club site.")
-
-
-async def run_group(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log,
-                    first_courts: dict | None = None, guards: dict | None = None) -> dict:
-    """Book one occurrence with every login of the booking at the same time: one site per
-    login, all sharing `clock`, and a Group so the courts end up different, side by side
-    when the sheet allows. Returns {login nickname: RunResult}."""
-    from .engine import RunResult
-    from .group import Group
-    group = Group(len(b.members))
-    for i, m in enumerate(b.members):  # courts the logins already hold (guard or first part) aren't for the others
-        if first_courts and first_courts.get(m.login) is not None:
-            group.want[i] = first_courts[m.login]
-
-    async def one(i: int):
-        member = b.members[i]
-        lg = cfg.login(member.login)
-        try:
-            async with session.open(cfg, lg, log) as site:
-                # each line says whose it is: the logins run side by side in one log
-                eng = Engine(b.for_member(member), occ, site, clock,
-                             log=lambda m, who=member.login: log(f"{who}: {m}"), chooser=group.chooser(i),
-                             first_court=first_courts.get(member.login) if first_courts else None)
-                try:
-                    try:
-                        res = await eng.run()
-                    except Exception as e:  # noqa: BLE001 -- a crash must still settle the guard (kept)
-                        log(f"{member.login}: unexpected error: {type(e).__name__}: {e}")
-                        res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
-                                                  f"({type(e).__name__}). Check your reservations on the club site.")
-                    await settle_guard(site, (guards or {}).get(member.login), res, b.name, occ.day,
-                                       member.login, log)
-                finally:
-                    if res.status == "not_booked":
-                        await site.release()
-                        group.release(i)
-        except session.NotStarted as e:
-            return RunResult("unsure", f"couldn't open {member.login}'s page: {e}")
-        return res
-
-    out = await asyncio.gather(*[one(i) for i in range(len(b.members))])
-    return {m.login: r for m, r in zip(b.members, out)}
-
-
-def _finish_group(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, log) -> int:
-    """Record one result per member of a coordinated run and toast the group once."""
-    lines = []
+        note = (f" The Prime Time part ({clubtime.fmt_span(pp.time, pp.length)}) books 24 hours ahead, "
+                f"{clubtime.fmt_when(po)}.")
+        for r in out.values():
+            r.message += note
     for m in b.members:
-        r = out[m.login]
-        results.attempt(b.name, occ.day, part, r, login=m.login)
-        if r.status == "booked":
-            lines.append(f"Ct {r.slot.court} for {m.login}" + getattr(r, "guard_note", ""))
-        else:
-            lines.append(f"{m.login}: {r.message}")
-    all_booked = all(r.status == "booked" for r in out.values())
-    title = ("Booked" if all_booked else
-             "Check your bookings" if any(r.status == "unsure" for r in out.values()) else "Not booked")
-    msg = " \u00b7 ".join(lines)
-    notify.toast(title, msg)
-    log(f"done: {msg}")
+        results.attempt(b.name, occ.day, part, out[m.login], login=m.login)
+    title, body = partrun.summary(b, out)
+    title += {"prime": " (Prime Time part)", "next": " (second session)"}.get(part, "")
+    notify.toast(title, body)
+    log(f"done: {body}")
     return 0 if all_booked else 1
 
 
@@ -354,7 +229,7 @@ def _finish_group(b: Booking, part: str, occ: clubtime.Occurrence, out: dict, lo
 # names stay importable from here (the menu, the web app, the CLI and the tests use them).
 from .guard import (BACKSTOP_AFTER, _finish_guard, _guard_async, _guard_backstop,  # noqa: E402,F401
                     plan_blocker, settle_guard)
-from .booknow import _book_now_group, book_now, book_now_block  # noqa: E402,F401
+from .booknow import book_now, book_now_block  # noqa: E402,F401
 from .people import (SUFFIXES, _club_form, _first_last, buddy_list, initial_last,  # noqa: E402,F401
                      keep_family, keep_member, known_names, load_buddies, load_family,
                      load_players, login_for_host, name_fits, read_family, save_buddies,

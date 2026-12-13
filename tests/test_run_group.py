@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from fakes import FakeClock, FakeSite, booking as fake_booking, occurrence
 from conftest import saved_rows
+from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, creds, results, runner
 from wacbooker.config import Member
@@ -54,7 +55,7 @@ def test_run_group_books_different_side_by_side_courts(tmp_path, monkeypatch):
 
     monkeypatch.setattr(session, "start", start)
 
-    out = asyncio.run(runner.run_group(cfg, b, occ, clock, lambda m: None))
+    out = asyncio.run(partrun.book(cfg, b, occ, clock, lambda m: None))
 
     assert [r.status for r in out.values()] == ["booked", "booked"]
     assert sorted(out[m.login].slot.court for m in b.members) == [3, 4]
@@ -83,7 +84,7 @@ def test_finish_group_records_each_member_and_toasts_once(monkeypatch):
         "me": RunResult("booked", "Booked: Ct 3, Tue 12/15 6:00 PM, 90 min", Slot("12/15/2026", 18 * 60, 90, 3)),
         "partner": RunResult("booked", "Booked: Ct 4, Tue 12/15 6:00 PM, 90 min", Slot("12/15/2026", 18 * 60, 90, 4)),
     }
-    rc = runner._finish_group(b, "main", occ, out, lambda m: None)
+    rc = runner._report(b, "main", occ, out, lambda m: None)
     assert rc == 0
     assert [(r["kind"], r["booking"], r["login"], r["part"], r["court"]) for r in saved_rows()] == [
         ("run", "Tue doubles", "me", "main", 3), ("run", "Tue doubles", "partner", "main", 4)]
@@ -122,7 +123,7 @@ def test_book_now_books_a_group(tmp_path, monkeypatch):
         return s
 
     monkeypatch.setattr(session, "start", start)
-    out = asyncio.run(runner.book_now(cfg, b, cfg.login("me"), said.append, clock=clock))
+    out = asyncio.run(runner.book_now(cfg, b, said.append, clock=clock))
     assert out == "booked"
     bn = [(r.get("login"), r.get("court")) for r in saved_rows() if r["kind"] == "book-now"]
     assert sorted(bn) == [("me", 3), ("partner", 4)]

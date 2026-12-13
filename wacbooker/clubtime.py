@@ -61,6 +61,11 @@ def fmt_time(minutes: int) -> str:
     return f"{(h % 12) or 12}:{mi:02d} {'AM' if h < 12 else 'PM'}"
 
 
+def fmt_span(start: int, length: int) -> str:
+    """'7:00 AM to 8:30 AM'."""
+    return f"{fmt_time(start)} to {fmt_time(start + length)}"
+
+
 def parse_day(text: str) -> int:
     """'Tuesday', 'tue' -> 1 (Monday = 0)."""
     s = str(text).strip().lower()

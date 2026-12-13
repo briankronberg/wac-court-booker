@@ -57,7 +57,7 @@ class Live:
                     await self._drop(login.username)
                     if attempt == 2 or e.kind == "login":
                         raise
-                    runner._log(f"live {login.nickname}")(f"session failed ({e}); starting a new one")
+                    notify.tagged(f"live {login.nickname}")(f"session failed ({e}); starting a new one")
 
     async def _session(self, cfg: Config, login: Login, say, runner):
         held = self.sessions.get(login.username)
@@ -66,7 +66,7 @@ class Live:
         if held:
             await self._drop(login.username)
         say("Signing in to the club site…")
-        site = await session.start(cfg, login, runner._log(f"live {login.nickname}"))
+        site = await session.start(cfg, login, notify.tagged(f"live {login.nickname}"))
         try:
             await site.login()
         except BaseException:

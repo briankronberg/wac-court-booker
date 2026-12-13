@@ -29,6 +29,12 @@ def logger() -> logging.Logger:
     return _log
 
 
+def tagged(tag: str) -> Callable[[str], None]:
+    """A log function whose lines start with [tag], e.g. the booking's name."""
+    lg = logger()
+    return lambda m: lg.info(f"[{tag}] {m}")
+
+
 def register_app_id() -> None:
     """Toast sender name. HKCU only, no admin rights needed."""
     try:

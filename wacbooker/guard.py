@@ -5,10 +5,11 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from . import clock, clubtime, config, notify, results, session
+from . import clubtime, config, notify, partrun, results, session
 from . import site as site_mod
 from .config import Booking, Config
 from .engine import Engine, SiteError, Slot
+from .views import past_cut
 
 
 # ---------------------------------------------------------------- blockers (guard slots)
@@ -46,7 +47,7 @@ async def settle_guard(site, guard: Slot | None, res, name: str, day, login: str
     through. What happened goes on the end of res.message (and res.guard_note)."""
     if guard is None:
         return
-    what = f"the guard slot ({runner.span(guard.start, guard.length)} on Ct {guard.court})"
+    what = f"the guard slot ({clubtime.fmt_span(guard.start, guard.length)} on Ct {guard.court})"
     if res.status == "unsure":
         note = (f" Kept {what} in case this booking went through: check the club site and "
                 f"cancel it there if you don't need it.")
@@ -70,9 +71,8 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
     slot and book it with the usual engine. Coordinated logins plan one at a time on a
     shared list, next to a guard already planned when they can. Returns {login: RunResult}."""
     from .engine import RunResult
-    offset, src = clock.measure()
-    rc = runner.RealClock(offset or 0.0, measure=clock.server_offset)
-    log(f"guard slot for {clubtime.fmt_when(occ.start)}; PC clock correction {(offset or 0.0):+.2f}s ({src})")
+    rc, correction = partrun.run_clock()
+    log(f"guard slot for {clubtime.fmt_when(occ.start)}; {correction}")
     wait = occ.window.timestamp() - clubtime.STAGE_LEAD.total_seconds() - rc.now()
     if wait > 0:
         log(f"waiting {wait / 60:.0f} min until 15 minutes before the window")
@@ -122,7 +122,7 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
                          shorter_ok=False, then=0, blocker=False)
             st = clubtime.slot_start(occ.day, start)
             gocc = clubtime.Occurrence(occ.day, st, clubtime.window_open(st))
-            log(f"{m.login}: guard slot {runner.span(start, length)} on Ct {court}")
+            log(f"{m.login}: guard slot {clubtime.fmt_span(start, length)} on Ct {court}")
             res = await Engine(gb, gocc, site, rc, log=log).run()
             if not res.booked:
                 res.message = "Guard slot: " + res.message
@@ -180,7 +180,7 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
         g = results.guard_slot(b.name, occ.day, m.login, b.login)
         if g is None or results.guard_settled(b.name, occ.day, m.login, b.login) == "kept":
             continue
-        what = f"the guard slot ({runner.span(g.start, g.length)} on Ct {g.court})"
+        what = f"the guard slot ({clubtime.fmt_span(g.start, g.length)} on Ct {g.court})"
         try:
             async with session.open(cfg, cfg.login(m.login), log) as site:
                 await session.sign_in(site, log)
@@ -193,10 +193,3 @@ async def _guard_backstop(cfg: Config, b: Booking, occ: clubtime.Occurrence, log
             msg = f"Cancelled {what}: the booking's own run didn't settle it."
             results.outcome(b.name, occ.day, results.GUARD_CANCEL, "cancelled", msg, login=m.login)
             notify.toast("Guard slot cancelled", msg)
-
-
-# Imports from runner and its sibling modules come last, so any of them can be imported
-# first (runner re-exports what these modules define). Names the tests swap out
-# (RealClock, run_group) are looked up on runner at call time.
-from . import runner  # noqa: E402
-from .views import past_cut  # noqa: E402
