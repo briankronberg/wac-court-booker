@@ -103,6 +103,8 @@ def test_run_booking_group_needs_every_members_password(tmp_path, monkeypatch):
     assert rc == 1
     assert any("partner" in m and "no saved password" in m for _, m in toasts)
     assert recs and recs[0][0][2] == "not_booked"
+    # carries its day and part, so a second trigger for the same window stays quiet
+    assert recs[0][1] == {"part": "main", "day": occurrence().day.isoformat()}
 
 
 def test_book_now_books_a_group(tmp_path, monkeypatch):

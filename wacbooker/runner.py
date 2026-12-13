@@ -184,7 +184,7 @@ def run_booking(name: str, part: str = "main") -> int:
             msg = (f"Not booked: the PC was off or asleep when {clubtime.fmt_when(past[0].start)} "
                    f"opened. Book on the club site.")
             log(msg)
-            results.record("run", name, "missed", msg)
+            results.record("run", name, "missed", msg, part=part, day=past[0].day.isoformat())
             notify.toast("Not booked", msg)
             return 1
         log("no booking window due now; nothing to do")
@@ -236,7 +236,7 @@ def run_booking(name: str, part: str = "main") -> int:
         msg = (f"Not booked: no saved password for login{'s' if len(missing) > 1 else ''} {who} "
                f"(or Windows Credential Manager wasn't reachable). Book on the club site.")
         log(msg)
-        results.record("run", name, "not_booked", msg)
+        results.record("run", name, "not_booked", msg, part=part, day=occ.day.isoformat())
         notify.toast("Not booked", msg)
         return 1
     if part == "blocker":
