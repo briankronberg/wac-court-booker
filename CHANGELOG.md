@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.9
 
 - **Book Now and the scheduled runs book the same way.** One login or several, booked by its task or with Book Now, a part now goes through the same steps. What you'll notice:
   - If the browser won't start, the run says **Not booked** (book on the club site) for every login. Logins booking together used to get "Check your bookings".
