@@ -92,3 +92,29 @@ def test_book_now_says_when_the_browser_wont_start(monkeypatch):
     cfg = Config(logins=[LOGIN])
     out = asyncio.run(runner.book_now(cfg, one_off(3, 18 * 60), said.append, clock))
     assert out == "not_booked" and said[-1] == "Not booked: the browser didn't start. Book on the club site."
+
+
+def test_signed_in_reads_says_why_it_failed_and_always_closes(monkeypatch):
+    said = []
+    monkeypatch.setattr(_Page, "login", lambda self: asyncio.sleep(0, "Pat Lee"), raising=False)
+    made = _browsers(monkeypatch, {"chromium", "edge"})
+
+    async def ok(site):
+        return "read"
+
+    async def bad(site):
+        raise SiteError("grid didn't load")
+    cfg = Config(browser="chromium")
+    assert asyncio.run(session.signed_in(cfg, LOGIN, print, said.append, ok, "Couldn't read")) == "read"
+    assert asyncio.run(session.signed_in(cfg, LOGIN, print, said.append, bad, "Couldn't read", [])) == []
+    assert said == ["  Couldn't read: grid didn't load"] and all(p.closed for p in made)
+
+
+def test_signed_in_without_a_browser_says_so(monkeypatch):
+    said = []
+    _browsers(monkeypatch, set())
+
+    async def fn(site):
+        raise AssertionError("never runs")
+    assert asyncio.run(session.signed_in(Config(), LOGIN, print, said.append, fn, "x", False)) is False
+    assert said[0].startswith("  The browser didn't start")

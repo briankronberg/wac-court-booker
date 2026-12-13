@@ -10,9 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable
 
-from . import config, scheduler
+from . import clubtime, config, scheduler
 from .config import Booking, Config
-from .webviews import md
 
 
 @dataclass
@@ -103,4 +102,4 @@ def skip(doc: Any, b: Booking, d: date, today: date, on: bool | None = None) -> 
         on = d not in b.skip
     b.skip = keep + [d] if on else keep
     config.put_booking(doc, b, replace=b.name)
-    return f"'{b.name}' {'skips' if on else 'no longer skips'} {md(d)}"
+    return f"'{b.name}' {'skips' if on else 'no longer skips'} {clubtime.fmt_day(d)}"

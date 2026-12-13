@@ -1,9 +1,10 @@
 """The run ledger: results.jsonl, one line per outcome, booking note, test booking or cancel.
 
 Every line is written here and only read here. Outcomes always carry the day and the
-part, so later runs can find them. Older lines are read by fixed rules: no part means
-the main part, no login means the booking's own login, and a line with no day never
-answers a question about a day.
+part, so later runs can find them. A booking attempt carries its login; a line about
+the whole part (missed, skipped, no saved password) carries none. Older lines are read
+by fixed rules: no part means the main part, no login means the booking's own login,
+and a line with no day never answers a question about a day.
 """
 from __future__ import annotations
 
@@ -26,14 +27,14 @@ SCAN = 300  # lines read back for questions about earlier runs: months of Saturd
 
 # ---------------------------------------------------------------- writing
 
-def outcome(booking: str, day: date, part: str, status: str, message: str, *,
+def outcome(booking: str, day: date, part: PartKey | str, status: str, message: str, *,
             login: str | None = None, kind: str = "run", **details) -> dict:
     """What one part of a booking came to on `day` (for `login`, when logins book together)."""
     extra = {"login": login} if login else {}
     return _write(kind, booking, status, message, part=part, day=day.isoformat(), **extra, **details)
 
 
-def attempt(booking: str, day: date, part: str, res, *, login: str | None = None,
+def attempt(booking: str, day: date, part: PartKey | str, res, *, login: str | None = None,
             kind: str = "run") -> dict:
     """The outcome of a booking attempt, from the engine's result."""
     slot = getattr(res, "slot", None)
@@ -74,8 +75,9 @@ def _write(kind: str, booking: str, status: str, message: str, **extra) -> dict:
 
 def first_part_court(booking: str, day: date, login: str, own: str) -> int | None:
     """The court `login`'s main part got on `day`, or None if it wasn't booked.
-    `own` is the booking's own login, which older lines without a login belong to."""
-    for r in _runs(booking, day, login, own):
+    `own` is the booking's own login, which older lines without a login belong to.
+    A first part booked with Book Now counts: its second session may run from its own task."""
+    for r in _runs(booking, day, login, own, kinds=("run", "book-now")):
         if _part(r) == MAIN:
             return r.get("court") if r.get("status") == "booked" else None
     return None
@@ -103,7 +105,7 @@ def guard_settled(booking: str, day: date, login: str, own: str) -> str | None:
     return None
 
 
-def already_ran(booking: str, day: date, part: str) -> bool:
+def already_ran(booking: str, day: date, part: PartKey | str) -> bool:
     """Has a run of this booking's `part` for `day` left an outcome?"""
     parts = _RAN.get(part, {part})
     return any(_part(r) in parts for r in _runs(booking, day))
@@ -175,10 +177,11 @@ def _part(r: dict) -> str:
     return r.get("part") or MAIN
 
 
-def _runs(booking: str, day: date, login: str | None = None, own: str | None = None):
-    """Scheduled-run rows for `booking` on `day`, newest first; for `login` if given."""
+def _runs(booking: str, day: date, login: str | None = None, own: str | None = None,
+          kinds: tuple[str, ...] = ("run",)):
+    """Scheduled-run rows (or `kinds`) for `booking` on `day`, newest first; for `login` if given."""
     for r in reversed(_recent(SCAN)):
-        if (r.get("kind") == "run" and r.get("booking") == booking and r.get("day") == day.isoformat()
+        if (r.get("kind") in kinds and r.get("booking") == booking and r.get("day") == day.isoformat()
                 and (login is None or r.get("login", own) == login)):
             yield r
 

@@ -56,7 +56,7 @@ def run_ps(script: str, stdin: str = "", timeout: float = 120) -> subprocess.Com
                           encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def task_name(booking_name: str, part: str = PartKey.MAIN) -> str:
+def task_name(booking_name: str, part: PartKey | str = PartKey.MAIN) -> str:
     return PREFIX + re.sub(r'[\\/:*?"<>|]', "-", booking_name).strip() + PartKey(part).task_suffix
 
 
@@ -67,7 +67,7 @@ def python_for_tasks() -> str:
     return str(w if w.exists() else exe)
 
 
-def run_args(booking_name: str, part: str = PartKey.MAIN) -> str:
+def run_args(booking_name: str, part: PartKey | str = PartKey.MAIN) -> str:
     args = ["-m", "wacbooker"]
     if os.environ.get("WACB_HOME"):
         args += ["--home", os.environ["WACB_HOME"]]
