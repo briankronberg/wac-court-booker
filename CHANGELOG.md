@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.7
+
+- **Installing a new version updates the scheduled tasks.** Until now the tasks kept their old start times until you saved something in the app, so after 0.7.6 they still started at 3:45, 4:45 and 6:15 AM. Setup now re-saves them, which also renews the daylight-saving triggers each time you update. Tasks set to run while signed out need your Windows password to re-save, so setup leaves those alone and says to press Save in the app.
 ## 0.7.6
 
 - **Booking tasks start 15 minutes before the window, not 75.** For a 7:00 AM Saturday court that's 5:45 AM instead of 4:45 AM, and the guard slot and second session move up the same way. The extra hour was there for the one week each spring when daylight saving moves the window an hour earlier on the clock. Each task now gets its own one-time trigger for that week, worked out two years ahead. Next time is 3/13/2027.

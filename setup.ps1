@@ -9,7 +9,8 @@
      and installs the app into it.
   3. Downloads the app's own Chromium (Playwright, headless shell).
   4. Registers the toast sender name and adds a Start-menu shortcut.
-  5. Starts the setup wizard (unless -NoWizard).
+  5. Re-saves the scheduled tasks, so new start times apply right away.
+  6. Starts the setup wizard (unless -NoWizard).
 
   Run it again any time to update the app from this folder; bookings and
   logins are kept.
@@ -244,6 +245,14 @@ try {
         Save-Shortcut $desk
         Write-Host "Desktop shortcut: WAC Court Booker"
     }
+
+    # Re-save the scheduled tasks, so a new version's start times and triggers apply now
+    # rather than at the next settings save. A failure here doesn't stop the install.
+    Step "Scheduled tasks"
+    $rargs = @('-I', '-m', 'wacbooker')
+    if ($AppHome) { $rargs += @('--home', $app) }
+    & $vpy @rargs refresh-tasks
+    if ($LASTEXITCODE) { Write-Host "The scheduled tasks weren't refreshed. Open the app and press Save to refresh them." -ForegroundColor Yellow }
 
     $ver = & $vpy -m wacbooker version
     Write-Host "`nInstalled WAC Court Booker $ver." -ForegroundColor Green

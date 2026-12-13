@@ -35,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("clock", help="compare the PC clock with internet time")
     sub.add_parser("tasks", help="show the scheduled tasks")
     sub.add_parser("rebuild-tasks", help="make the scheduled tasks match bookings.yaml")
+    sub.add_parser("refresh-tasks", help="rebuild the tasks after an install (no password asked)")
     st = sub.add_parser("selftest", help="check this install from where it runs (no club sign-in)")
     st.add_argument("--out", help="also write the result as JSON here")
     st.add_argument("--browser", action="store_true", help="also start the browser and open the club sign-in page")
@@ -90,6 +91,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     doc, cfg = config.load()
+    if cmd == "refresh-tasks":
+        from . import paths
+        ok, msg = scheduler.refresh(cfg, paths.config_file().exists())
+        print(msg)
+        return 0 if ok else 1
     if cmd == "check":
         for e in cfg.errors:
             print(f"ERROR: {e}")
