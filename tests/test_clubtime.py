@@ -57,9 +57,9 @@ def test_due_occurrence_for_a_run():
     assert ct.due_occurrence(1, None, 18 * 60, w - timedelta(hours=5)) is None
 
 
-def test_run_time_is_75_minutes_before_window():
+def test_run_time_is_15_minutes_before_window():
     occ = ct.occurrences(1, None, 18 * 60, ct.slot_start(date(2026, 12, 1), 0))[0]
-    assert occ.window - occ.run_at == timedelta(minutes=75)
+    assert occ.window - occ.run_at == timedelta(minutes=15)
 
 
 def test_date_forms_and_same_day():

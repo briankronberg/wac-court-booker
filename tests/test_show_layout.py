@@ -22,8 +22,8 @@ def test_layout_matches_the_agreed_example():
         "  Every Tuesday, 6:00 to 6:30 AM, singles with Andrea Kronberg",
         "  Courts: 2, then 3, then any.  Login: me",
         "  Next runs, every week until you remove or pause it (courts open 1 week + 1 hour ahead):",
-        "    Tue 12/1 at 5:00 AM  books Tue 12/8, 6:00 AM   (PC on by 3:45 AM)",
-        "    Tue 12/8 at 5:00 AM  books Tue 12/15, 6:00 AM  (PC on by 3:45 AM)",
+        "    Tue 12/1 at 5:00 AM  books Tue 12/8, 6:00 AM   (PC on by 4:45 AM)",
+        "    Tue 12/8 at 5:00 AM  books Tue 12/15, 6:00 AM  (PC on by 4:45 AM)",
         "  Scheduled task: ready (runs while you're signed in to Windows)",
     ]
 
@@ -40,10 +40,10 @@ def test_one_off_noon_crossing_and_shorter_ok():
 
 
 def test_pc_on_by_shows_the_day_when_it_is_the_day_before():
-    # A 1:00 AM slot opens at 12:00 AM; the task starts 75 min earlier, the evening before.
+    # A 1:00 AM slot opens at 12:00 AM; the task starts 15 min earlier, the evening before.
     b = weekly(time=60)
     run = booking_lines(b, NOW, None)[4]
-    assert "at 12:00 AM" in run and "(PC on by Mon 11/30 10:45 PM)" in run
+    assert "at 12:00 AM" in run and "(PC on by Mon 11/30 11:45 PM)" in run
 
 
 def test_missing_task_warns_and_signed_out_task_says_so():

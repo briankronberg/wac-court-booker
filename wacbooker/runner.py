@@ -149,6 +149,12 @@ def run_and_report(name: str, part: str = "main") -> int:
     return rc
 
 
+def already_ran(name: str, day, part: str) -> bool:
+    """Has a run of this booking's `part` for `day` left a result already?"""
+    return any(r.get("kind") == "run" and r.get("booking") == name and r.get("day") == day.isoformat()
+               and str(r.get("part", "")).startswith(part) for r in results.recent(300))
+
+
 def run_booking(name: str, part: str = "main") -> int:
     label ={"prime": " (Prime Time part)", "next": " (second session)", "blocker": " (guard slot)"}.get(part, "")
     log = _log(name + label)
@@ -173,6 +179,10 @@ def run_booking(name: str, part: str = "main") -> int:
     occ = b.due(now, part)
     if occ is None:
         past = [o for o in b.occurrences(now - timedelta(hours=12), 2, part) if o.window < now]
+        if past and already_ran(name, past[0].day, part):
+            # the daylight-saving week: its own trigger ran this window, then the weekly one fired
+            log(f"{clubtime.fmt_when(past[0].start)} was already run; nothing to do")
+            return 0
         if past and past[0].day not in b.skip:
             msg = (f"Not booked: the PC was off or asleep when {clubtime.fmt_when(past[0].start)} "
                    f"opened. Book on the club site.")

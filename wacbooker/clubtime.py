@@ -20,11 +20,12 @@ PRIME_LEAD = timedelta(hours=24)
 # (weekdays, start, end) in minutes after midnight; Monday = 0.
 PRIME_TIME = (((0, 1, 2, 3, 4), 9 * 60, 10 * 60 + 30), ((0, 1, 2, 3), 17 * 60, 20 * 60))
 PRIME_TEXT = "Monday-Friday 9:00-10:30 AM and Monday-Thursday 5:00-8:00 PM"
-# The scheduled task starts this long before W. It's 75 minutes, not 15, so a
-# weekly trigger (fixed local clock time) is still early in the weeks where
-# daylight saving moves W by an hour. The run then waits until STAGE_LEAD.
-TASK_LEAD = timedelta(minutes=75)
+# The scheduled task starts this long before W, when the run signs in and stages.
+# A weekly trigger fires at a fixed local clock time, and in the week daylight saving
+# starts W comes an hour earlier on the clock: the scheduler gives that week a trigger
+# of its own (scheduler.plan).
 STAGE_LEAD = timedelta(minutes=15)
+TASK_LEAD = STAGE_LEAD
 # A run looks for a window in [now - LATE_OK, now + EARLY_OK]. A run that starts late
 # (the PC was off or asleep) still books whatever is open, up to 20 minutes after W.
 LATE_OK = timedelta(minutes=20)
