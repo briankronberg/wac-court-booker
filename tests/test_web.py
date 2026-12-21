@@ -18,6 +18,7 @@ def srv(tmp_path, monkeypatch):
         [b.name for b in cfg.bookings], [], [], ""))
     monkeypatch.setattr(scheduler, "status", lambda *a, **k: [])
     monkeypatch.setattr(scheduler, "wake_timers_on", lambda: True)
+    monkeypatch.setattr(scheduler, "credential_guard_running", lambda: False)
     vault = {}
     monkeypatch.setattr(creds, "set_password", lambda u, p: vault.__setitem__(u, p))
     monkeypatch.setattr(creds, "has_password", lambda u: u in vault)
@@ -164,6 +165,25 @@ def test_signed_out_runs_ask_for_the_windows_password(srv):
     assert r["ok"] and not r["need_windows_password"]
     _, state = call(srv, "/api/state")
     assert "win-not-real" not in json.dumps(state)
+
+
+def test_signed_out_refused_with_credential_guard(srv, monkeypatch):
+    add_login(srv)
+    monkeypatch.setattr(scheduler, "credential_guard_running", lambda: True)
+    _, state = call(srv, "/api/state")
+    assert state["settings"]["credential_guard"] is True
+    _, r = call(srv, "/api/settings", {"run_signed_out": True})
+    assert not r["ok"] and "Credential Guard" in " ".join(r["errors"])
+    _, state = call(srv, "/api/state")
+    assert state["settings"]["run_signed_out"] is False
+
+
+def test_signed_out_allowed_without_credential_guard(srv):
+    add_login(srv)
+    _, r = call(srv, "/api/settings", {"run_signed_out": True})
+    assert r["ok"], r
+    _, state = call(srv, "/api/state")
+    assert state["settings"]["credential_guard"] is False
 
 
 def test_remove_login_refused_while_bookings_use_it(srv):

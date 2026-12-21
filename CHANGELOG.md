@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.10
+
+- **Credential Guard is detected.** On a PC with Windows Credential Guard turned on (common with a Microsoft-account sign-in), Windows saves tasks that run while you're signed out but never starts them. The app now spots this: **Run while signed out** is greyed out, with a note saying why. Your bookings run while you're signed in instead (the screen can be locked), and the app never asks for your Windows password there.
+
 ## 0.7.9
 
 - **Book Now and the scheduled runs book the same way.** One login or several, booked by its task or with Book Now, a part now goes through the same steps. What you'll notice:

@@ -45,6 +45,15 @@ class SaveResult:
         return out
 
 
+class SignedOutBlocked(Exception):
+    """Running while signed out can't work on this PC."""
+
+
+CREDENTIAL_GUARD_TEXT = ("This PC has Windows Credential Guard turned on. With it, Windows doesn't start "
+                         "bookings while you're signed out, so they run while you're signed in "
+                         "(the screen can be locked).")
+
+
 class Changes:
     def __init__(self, ask_password: Callable[[], str] | None = None):
         """`ask_password`, if given, is asked once for the Windows password when signed-out
@@ -62,9 +71,12 @@ class Changes:
         return out
 
     def sync(self, cfg: Config) -> SaveResult:
-        if cfg.run_signed_out and self.windows_password is None and self.ask_password:
+        # With Credential Guard, Windows never starts signed-out tasks: never ask for the password.
+        blocked = bool(cfg.run_signed_out and scheduler.credential_guard_running())
+        signed_out = cfg.run_signed_out and not blocked
+        if signed_out and self.windows_password is None and self.ask_password:
             self.windows_password = self.ask_password() or ""
-        pw = (self.windows_password or None) if cfg.run_signed_out else None
+        pw = (self.windows_password or None) if signed_out else None
         try:
             r = scheduler.sync(cfg, pw)
         except Exception as e:  # noqa: BLE001
@@ -72,7 +84,7 @@ class Changes:
         if r.logon == "InteractiveToken" and pw:
             self.windows_password = None   # Windows wouldn't take it; don't keep it
         return SaveResult(not r.errors, cfg=cfg, synced=True, task_note=r.note, task_errors=r.errors,
-                       need_windows_password=bool(cfg.run_signed_out and r.logon != "Password" and not pw),
+                       need_windows_password=bool(signed_out and r.logon != "Password" and not pw),
                        registered=len(r.registered), removed=len(r.removed))
 
     def set_windows_password(self, pw: str) -> None:
@@ -82,6 +94,8 @@ class Changes:
         self.windows_password = None
 
     def set_signed_out(self, doc: Any, on: bool) -> str:
+        if on and scheduler.credential_guard_running():
+            raise SignedOutBlocked(CREDENTIAL_GUARD_TEXT)
         config.set_setting(doc, "run_signed_out", on)
         self.forget_windows_password()
         return f"run while signed out: {'yes' if on else 'no'}"

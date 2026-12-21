@@ -502,9 +502,17 @@ class App:
         self.commit(f"browser set to {br}")
 
     def set_signed_out(self) -> None:
+        # Turning it on is refused with Credential Guard; turning it off (a setting from
+        # before Credential Guard was on) still goes through.
+        if not self.cfg.run_signed_out and scheduler.credential_guard_running():
+            say("  " + change.CREDENTIAL_GUARD_TEXT)
+            return
         say(SIGNED_OUT_HELP)
         on = yes("Run while signed out?", self.cfg.run_signed_out)
-        self.commit(self.changes.set_signed_out(self.doc, on))
+        try:
+            self.commit(self.changes.set_signed_out(self.doc, on))
+        except change.SignedOutBlocked as e:
+            say("  " + str(e))
 
     def wake(self) -> None:
         if scheduler.wake_timers_on():
@@ -603,8 +611,9 @@ class App:
         say("\nStep 2: check the PC clock.")
         say("  " + clock.report()[1])
         say("\nStep 3: run while signed out?")
-        say(SIGNED_OUT_HELP)
-        on = yes("  Run while signed out?", False)
+        guard = bool(scheduler.credential_guard_running())
+        say("  " + change.CREDENTIAL_GUARD_TEXT if guard else SIGNED_OUT_HELP)
+        on = (not guard) and yes("  Run while signed out?", False)
         config.set_setting(self.doc, "run_signed_out", on)
         self.commit(f"run while signed out: {'yes' if on else 'no'}")
         say("\nStep 4: wake timers.")

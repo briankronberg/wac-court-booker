@@ -95,6 +95,7 @@ class WebApp(JobsMixin):
                            "spans": [[list(days), a, z] for days, a, z in clubtime.PRIME_TIME]},
             "settings": {"browser": cfg.browser, "show_window": cfg.show_window,
                          "run_signed_out": cfg.run_signed_out, "wake_timers": scheduler.wake_timers_on(),
+                         "credential_guard": bool(scheduler.credential_guard_running()),
                          "windows_password_held": bool(self.changes.windows_password),
                          "desktop_shortcut": desktop_shortcut_path().exists(),
                          "email_to": cfg.email_to, "email_from": cfg.email_from,
@@ -307,7 +308,10 @@ class WebApp(JobsMixin):
                 config.set_setting(doc, "show_window", bool(body["show_window"]))
                 changed.append("show window" if body["show_window"] else "hide window")
             if "run_signed_out" in body:
-                changed.append(self.changes.set_signed_out(doc, bool(body["run_signed_out"])))
+                try:
+                    changed.append(self.changes.set_signed_out(doc, bool(body["run_signed_out"])))
+                except change.SignedOutBlocked as e:
+                    raise UserError(str(e)) from e
             for key in ("email_to", "email_from"):
                 if key in body:
                     val = str(body[key] or "").strip()
