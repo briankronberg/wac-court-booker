@@ -14,6 +14,7 @@ can be locked" and the reason is reported.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -411,6 +412,22 @@ def wake_timers_on() -> bool | None:
     if not vals:
         return None
     return int(vals[0], 16) != 0
+
+
+@functools.lru_cache(maxsize=1)
+def credential_guard_running() -> bool | None:
+    """Is Windows Credential Guard running? With it, Windows saves tasks that run while signed
+    out but never starts them. None if Windows wouldn't say. Asked once per app session."""
+    script = ("$g = Get-CimInstance -Namespace root\\Microsoft\\Windows\\DeviceGuard -ClassName Win32_DeviceGuard "
+              "-ErrorAction Stop; [bool]($g.SecurityServicesRunning -contains 1)")
+    try:
+        r = run_ps(script, timeout=30)
+    except Exception:  # noqa: BLE001 -- no PowerShell, a timeout: unknown
+        return None
+    out = (r.stdout or "").strip().splitlines()
+    if r.returncode != 0 or not out:
+        return None
+    return {"true": True, "false": False}.get(out[-1].strip().lower())
 
 
 def _wake_timer_values() -> tuple[int, int] | None:

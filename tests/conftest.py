@@ -23,6 +23,16 @@ def _own_app_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path / "app"))
 
 
+@pytest.fixture(autouse=True)
+def _no_credential_guard(request, monkeypatch):
+    """No test asks the real PC whether Credential Guard is on (that runs PowerShell, and
+    the answer differs between PCs). test_credential_guard tests the check itself."""
+    if request.module.__name__.endswith("test_credential_guard"):
+        return
+    from wacbooker import scheduler
+    monkeypatch.setattr(scheduler, "credential_guard_running", lambda: False)
+
+
 def saved_rows() -> list[dict]:
     """What the run ledger wrote, oldest first (the file as a later run reads it)."""
     from wacbooker import paths
