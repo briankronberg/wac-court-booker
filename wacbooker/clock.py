@@ -36,7 +36,7 @@ def sntp_offset(server: str, timeout: float = 3.0) -> tuple[float, float]:
 
 
 def http_offset(url: str = "https://hnd-p-ols.spectrumng.net/LCRAC/Login.aspx") -> float:
-    """Coarse (about +-0.5 s): the club server's own Date header."""
+    """Offset in s from the club server's Date header (whole seconds, so about +-0.5 s)."""
     t1 = time.time()
     with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10) as r:
         date = r.headers.get("Date")
@@ -46,10 +46,9 @@ def http_offset(url: str = "https://hnd-p-ols.spectrumng.net/LCRAC/Login.aspx") 
 
 def server_offset(host: str = CLUB_HOST, path: str = CLUB_PATH, budget: float = 4.0,
                   conn_factory=None, now=time.time) -> tuple[float, float]:
-    """(offset, uncertainty) in seconds: the club server's clock - PC time, to a fraction
-    of a second. The Date header only has whole seconds, so ask quickly over one kept-open
-    connection until it ticks over: the server's next second started between the two
-    answers either side of the tick. Raises OSError if it can't be measured."""
+    """(offset, uncertainty) in seconds; offset = club server clock - PC time. Polls the
+    Date header (whole seconds) over one kept-open connection for up to `budget` s.
+    Each second tick bounds the offset; the tightest bound wins. Raises OSError if none."""
     conn = (conn_factory or (lambda: http.client.HTTPSConnection(host, timeout=5)))()
     best: tuple[float, float] | None = None
     prev: tuple[float, float, int] | None = None   # (sent, answered, server second)
@@ -63,9 +62,8 @@ def server_offset(host: str = CLUB_HOST, path: str = CLUB_PATH, budget: float = 
             t2 = now()
             sec = int(parsedate_to_datetime(r.getheader("Date")).timestamp())
             if prev and sec == prev[2] + 1:
-                # The server's second `sec` began after it stamped the previous answer
-                # (no earlier than that request was sent) and before it stamped this one
-                # (no later than this answer arrived).
+                # Server second `sec` began after the previous answer's stamp (>= its send
+                # time) and before this answer's stamp (<= its receive time).
                 lo, hi = prev[0], t2
                 off, unc = sec - (lo + hi) / 2, (hi - lo) / 2
                 if best is None or unc < best[1]:
@@ -84,7 +82,8 @@ def server_offset(host: str = CLUB_HOST, path: str = CLUB_PATH, budget: float = 
 
 
 def measure() -> tuple[float | None, str]:
-    """(offset seconds or None, where it came from). Best of a few SNTP replies."""
+    """(offset in s or None, source). Lowest round trip of up to 2 SNTP replies per server,
+    stopping once one is under 0.2 s; HTTP Date if no SNTP reply."""
     best: tuple[float, float, str] | None = None
     for server in NTP_SERVERS:
         for _ in range(2):
@@ -105,6 +104,7 @@ def measure() -> tuple[float | None, str]:
 
 
 def report(limit: float = 2.0) -> tuple[bool, str]:
+    """(ok, message) for the PC clock. limit: max |offset| in s. ok is False if unknown or over limit."""
     off, src = measure()
     if off is None:
         return False, "Couldn't reach internet time. Check the internet connection."

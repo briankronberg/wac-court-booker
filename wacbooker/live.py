@@ -1,10 +1,7 @@
-"""A signed-in club session the app's window keeps warm for read-only looks:
-the court calendar, court checks and the reservation list.
-
-Signing in takes 10-20 seconds; after that each look is one call to the club's web
-service. The session runs on its own event loop thread (Playwright objects belong to
-the loop that made them) and closes after IDLE seconds unused, or when the window's
-server stops. Scheduled bookings never use it: they run in their own process."""
+"""Warm signed-in club sessions for read-only calls: the court calendar, court checks
+and the reservation list. One session per login, kept until IDLE seconds unused or
+close(). Calls run on a dedicated event loop thread (Playwright objects are bound to
+the loop that created them). Scheduled bookings don't use this; they run in their own process."""
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +20,7 @@ class Live:
     def __init__(self, idle: float = IDLE):
         self.idle = idle
         self.loop = asyncio.new_event_loop()
-        self.sessions: dict[str, tuple] = {}  # username -> (site, browser setting, last used)
+        self.sessions: dict[str, tuple] = {}  # username -> (site, browser, time.monotonic() of last use)
         self._lock: asyncio.Lock | None = None
         threading.Thread(target=self._run_loop, daemon=True, name="club-live").start()
 
@@ -35,9 +32,9 @@ class Live:
 
     def run(self, cfg: Config, login: Login, fn: Callable[..., Awaitable], say: Callable[[str], None],
             timeout: float = 600, retry: bool = True):
-        """Run `fn(site)` with a signed-in session for `login`; blocks this thread. A read
-        that fails is tried once more on a new session; anything that changes something
-        on the club site (retry=False) is not."""
+        """Run fn(site) on a signed-in session for `login`; blocks until done or timeout s.
+        A SiteError (not kind "login") retries once on a new session if retry=True;
+        retry=False gives one attempt, for actions that change the club site."""
         while self._lock is None:
             time.sleep(0.01)
         fut = asyncio.run_coroutine_threadsafe(self._use(cfg, login, fn, say, retry), self.loop)
@@ -52,13 +49,15 @@ class Live:
                     self.sessions[login.username] = (site, cfg.browser, time.monotonic())
                     return out
                 except SiteError as e:
-                    # A dead page or a lost sign-in: start over once with a new session.
+                    # Drop the session; retry once unless kind is "login".
                     await self._drop(login.username)
                     if attempt == 2 or e.kind == "login":
                         raise
                     notify.tagged(f"live {login.nickname}")(f"session failed ({e}); starting a new one")
 
     async def _session(self, cfg: Config, login: Login, say):
+        """The login's signed-in site: reuse if same browser setting and used within idle s,
+        else drop it and sign in anew. Records the member name (people.keep_member)."""
         held = self.sessions.get(login.username)
         if held and held[1] == cfg.browser and time.monotonic() - held[2] < self.idle:
             return held[0]
@@ -84,6 +83,7 @@ class Live:
                 pass
 
     async def _reaper(self) -> None:
+        """Every 30 s, drop sessions unused for idle s; skipped while a call holds the lock."""
         while True:
             await asyncio.sleep(30)
             if self._lock.locked():
@@ -93,11 +93,12 @@ class Live:
                     await self._drop(u)
 
     def forget(self, username: str) -> None:
-        """Close one login's session (its password or browser changed)."""
+        """Close one login's session; returns without waiting."""
         if self._lock is not None:
             asyncio.run_coroutine_threadsafe(self._drop(username), self.loop)
 
     def close(self, timeout: float = 20) -> None:
+        """Close all sessions, waiting up to timeout s. Never raises."""
         if self._lock is None:
             return
 

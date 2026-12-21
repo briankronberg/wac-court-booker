@@ -36,12 +36,12 @@ def save_buddies(nickname: str, names: list[str] | None = None, family: list[str
 
 
 def load_family(nickname: str) -> list[str] | None:
-    """Family members seen on the participants page, or None if never read."""
+    """Saved family members for `nickname`, or None if never read."""
     return (load_buddies().get(nickname) or {}).get("family")
 
 
 def keep_family(login: Login, site) -> None:
-    """Save the family members a site session saw on a participants page, if any."""
+    """Save the member name, and the family list if the session read one."""
     keep_member(login, site)
     fam = getattr(site, "family", None)
     if fam is not None:
@@ -52,9 +52,8 @@ def keep_family(login: Login, site) -> None:
 
 
 async def read_family(cfg: Config, login: Login, say: Say) -> list[str] | None:
-    """Family members are only listed on the participants page, which opens once a
-    court is in the cart. Put a quiet 30-minute slot in the cart, read the list,
-    press Back (which empties the cart again). Never presses Continue to Cart."""
+    """Read the family list: put a quiet 30-minute court in the cart, read the participants
+    page, press Back. Never Continue to Cart. Returns the list (may be empty), or None on failure."""
     log = notify.tagged(f"family {login.nickname}")
 
     async def read(site):
@@ -119,7 +118,7 @@ def initial_last(name: str) -> str:
 
 
 def load_players() -> dict:
-    """{club id: full name} you've named in the calendar. Kept on this PC only."""
+    """{club id (str): full name} saved from the calendar. Local file only."""
     try:
         data = json.loads(paths.players_file().read_text(encoding="utf-8"))
         return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
@@ -128,8 +127,8 @@ def load_players() -> dict:
 
 
 def save_player(host_id, club: str, name: str) -> str:
-    """Remember (or, with an empty name, forget) who a booker is. Returns how the calendar
-    will show them. The name must fit the club's short form, which catches typos."""
+    """Save the full name for club id `host_id`, or forget it if `name` is empty. Name must
+    pass name_fits (else ValueError; also if over 60 chars). Returns the short display name."""
     key = str(int(host_id))
     name = " ".join((name or "").split())
     data = load_players()
@@ -149,9 +148,9 @@ def save_player(host_id, club: str, name: str) -> str:
 
 
 def short_name(host: str, known: list[str]) -> str:
-    """The club's 'Kro, B.' as 'B. Kronberg' when exactly one person the app knows (you,
-    your buddies, your family) fits it; otherwise 'B. Kro…'. Never anything longer
-    than the club itself shows, except a known person's last name."""
+    """Display form of a club host name. 'Lee, P.' becomes 'P. Leeds' when exactly one
+    known name fits; otherwise 'P. Lee…' (ellipsis if the surname is 3+ chars). Returns
+    the host stripped if it doesn't parse."""
     form = _club_form(host)
     if not form:
         return (host or "").strip()
@@ -166,15 +165,14 @@ def short_name(host: str, known: list[str]) -> str:
 
 
 def known_names(member: str = "") -> list[str]:
-    """Everyone the app knows by full name: buddies and family of every login, and you."""
+    """Full names the app knows: `member` plus buddies and family of every login."""
     out = [member] if member else []
     for entry in load_buddies().values():
         out += list(entry.get("names") or []) + list(entry.get("family") or [])
     return out
 
 def keep_member(login: Login, site) -> None:
-    """Remember the member name a login signs in as, so a reservation's host can be
-    matched to the login that has to cancel it."""
+    """Save the member name `login` signs in as. No-op if empty or unchanged."""
     name = getattr(site, "member_name", "") or ""
     if not name or (load_buddies().get(login.nickname) or {}).get("member") == name:
         return

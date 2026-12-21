@@ -1,11 +1,8 @@
 """Club time (Central), booking windows and run times.
 
-A slot opens exactly 169 hours before it starts (window W). The arithmetic is
-done in UTC so a daylight-saving change inside that week doesn't shift W.
-
-Prime Time (the club's tennis FAQ): Monday-Friday 9:00-10:30 AM and
-Monday-Thursday 5:00-8:00 PM. Singles in those hours can only be booked 24 hours
-ahead; doubles still book 1 week and 1 hour ahead.
+Window W = slot start - 169 h. Arithmetic is in UTC, so a DST change does not shift W.
+Prime Time: Monday-Friday 9:00-10:30 AM and Monday-Thursday 5:00-8:00 PM. Singles
+in those hours book 24 h ahead; doubles still book 169 h ahead.
 """
 from __future__ import annotations
 
@@ -20,14 +17,11 @@ PRIME_LEAD = timedelta(hours=24)
 # (weekdays, start, end) in minutes after midnight; Monday = 0.
 PRIME_TIME = (((0, 1, 2, 3, 4), 9 * 60, 10 * 60 + 30), ((0, 1, 2, 3), 17 * 60, 20 * 60))
 PRIME_TEXT = "Monday-Friday 9:00-10:30 AM and Monday-Thursday 5:00-8:00 PM"
-# The scheduled task starts this long before W, when the run signs in and stages.
-# A weekly trigger fires at a fixed local clock time, and in the week daylight saving
-# starts W comes an hour earlier on the clock: the scheduler gives that week a trigger
-# of its own (scheduler.plan).
+# Task starts STAGE_LEAD before W (sign-in and staging). A weekly trigger fires at a
+# fixed local time, so the DST-start week needs its own trigger (scheduler.plan).
 STAGE_LEAD = timedelta(minutes=15)
 TASK_LEAD = STAGE_LEAD
-# A run looks for a window in [now - LATE_OK, now + EARLY_OK]. A run that starts late
-# (the PC was off or asleep) still books whatever is open, up to 20 minutes after W.
+# A run at `now` takes windows W in [now - LATE_OK, now + EARLY_OK].
 LATE_OK = timedelta(minutes=20)
 EARLY_OK = timedelta(hours=3)
 
@@ -93,7 +87,7 @@ def prime_spans(weekday: int) -> list[tuple[int, int]]:
 
 
 def split_prime(weekday: int, start: int, length: int) -> list[Piece]:
-    """The span cut where it enters or leaves Prime Time, in time order."""
+    """Cut the span at Prime Time edges, in time order. Pieces are contiguous and alternate prime / non-prime."""
     cuts = {start, start + length}
     for a, z in prime_spans(weekday):
         cuts |= {c for c in (a, z) if start < c < start + length}
@@ -113,7 +107,7 @@ def slot_start(d: date, minutes: int) -> datetime:
 
 
 def window_open(start: datetime, lead: timedelta = OPEN_LEAD) -> datetime:
-    """W = start - 169 h (or 24 h), in absolute time (never wall-clock arithmetic)."""
+    """W = start - lead (default 169 h), computed in UTC."""
     return (start.astimezone(timezone.utc) - lead).astimezone(CENTRAL)
 
 
@@ -128,8 +122,7 @@ def fmt_when(dt: datetime) -> str:
 
 
 def date_forms(mdy: str) -> list[str]:
-    """'12/04/2026' -> ['12/04/2026', '12/4/2026']: how the club may write a date
-    (its reservation report drops leading zeros). Unparseable text comes back as is."""
+    """'12/04/2026' -> ['12/04/2026', '12/4/2026']. Unparseable input -> [input]."""
     try:
         d = datetime.strptime(mdy.strip(), "%m/%d/%Y")
     except (AttributeError, ValueError):
@@ -139,7 +132,7 @@ def date_forms(mdy: str) -> list[str]:
 
 
 def same_day(a: str, b: str) -> bool:
-    """Do two m/d/Y dates name the same day, with or without leading zeros?"""
+    """Do two m/d/Y dates name the same day, with or without leading zeros? Unparseable -> False."""
     try:
         return datetime.strptime(a.strip(), "%m/%d/%Y") == datetime.strptime(b.strip(), "%m/%d/%Y")
     except (AttributeError, ValueError):
@@ -160,7 +153,8 @@ class Occurrence:
 
 def occurrences(weekday: int | None, one_off: date | None, minutes: int,
                 after: datetime, count: int = 1, lead: timedelta = OPEN_LEAD) -> list[Occurrence]:
-    """The next `count` occurrences whose window W is at or after `after`."""
+    """The next `count` occurrences whose window W is at or after `after`. A one-off date
+    gives at most one; otherwise weekly on `weekday`. Empty if neither is set."""
     out: list[Occurrence] = []
     if one_off is not None:
         st = slot_start(one_off, minutes)

@@ -12,7 +12,7 @@ from .engine import CONFIRMED, NOT_READY, UNKNOWN, SiteError, Slot, day_conflict
 Say = Callable[[str], None]
 
 
-# ---------------------------------------------------------------- tests (menu 8)
+# ---------------------------------------------------------------- tests
 
 async def login_test(cfg: Config, login: Login, say: Say) -> str | None:
     log = notify.tagged(f"test {login.nickname}")
@@ -32,7 +32,8 @@ async def login_test(cfg: Config, login: Login, say: Say) -> str | None:
     return None
 
 async def dry_run(cfg: Config, b: Booking, say: Say) -> bool:
-    """Read-only: open the next target day's grid and say what would be booked."""
+    """Read-only: open the next target day's grid and say what would be booked.
+    Returns False if the booking has no future date."""
     log = notify.tagged(f"dry run {b.name}")
     if b.prime_kind == "split":
         p = b.find_part(PartKey.PRIME)
@@ -63,7 +64,8 @@ async def dry_run(cfg: Config, b: Booking, say: Say) -> bool:
     return await session.signed_in(cfg, cfg.login(b.login), log, say, look, "Dry run failed", False)
 
 def pick_quiet_slot(slots: list[Slot], courts: list, now: datetime) -> Slot | None:
-    """Earliest slot more than 25 h away (free to cancel), preferred court first."""
+    """Earliest slot starting more than 25 h after `now`; a named court is preferred.
+    None if no slot fits `courts`."""
     named = [c for c in courts if c != "any"]
     ok = [s for s in slots if clubtime.slot_start(datetime.strptime(s.date, "%m/%d/%Y").date(), s.start)
           > now + timedelta(hours=25)]
@@ -78,8 +80,8 @@ def pick_quiet_slot(slots: list[Slot], courts: list, now: datetime) -> Slot | No
 
 async def test_booking(cfg: Config, login: Login, play: str, partners: list[str], courts: list,
                        say: Say, ask: Callable[[str], bool]) -> str:
-    """Book a quiet 30-minute slot now (more than 24 h away), then offer to cancel it.
-    Returns 'cancelled', 'kept', 'not_booked' or 'unsure'."""
+    """Book a 30-minute slot 2 to 6 days ahead, more than 25 h from now; then ask whether
+    to cancel it. Returns 'cancelled', 'kept', 'not_booked' or 'unsure'."""
     log = notify.tagged("test booking")
     shown = say
 
@@ -95,7 +97,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
                 await site.login()
                 slot = None
                 a, z = (now + timedelta(days=2)).strftime("%m/%d/%Y"), (now + timedelta(days=6)).strftime("%m/%d/%Y")
-                try:  # skip days the club would refuse: at its daily limit, or a clash
+                try:  # skip days at the daily reservation limit or with a clash
                     mine = await site.reservations(a, z, False)
                 except SiteError as e:
                     log(f"couldn't read your reservations ({e}); trying anyway")
@@ -114,8 +116,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
                 await site.stage(slot)
                 outcome = None
                 for i in range(10):
-                    # The time is already open, so the rows should be on; from the fourth try
-                    # press anyway so the club says what's wrong.
+                    # force=True from the 4th try (i >= 3)
                     a = await site.attempt(partners, force=i >= 3)
                     log(f"press -> {a.outcome} {a.detail}")
                     outcome = a.outcome
@@ -164,7 +165,7 @@ async def test_booking(cfg: Config, login: Login, play: str, partners: list[str]
                 say(f"  Test booking stopped: {e}. Check your reservations on the club site.")
                 results.test_booking("unsure", str(e))
                 return "unsure"
-            except Exception as e:  # noqa: BLE001 - never crash the wizard; keep the details
+            except Exception as e:  # noqa: BLE001
                 import traceback
                 log("unexpected error:\n" + traceback.format_exc())
                 say(f"  Test booking stopped by an unexpected error ({type(e).__name__}: {str(e)[:200]}). "

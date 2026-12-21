@@ -1,4 +1,4 @@
-"""Background jobs for the app's page: club-site checks that run in their own thread."""
+"""Background jobs: club-site checks, each in its own thread."""
 from __future__ import annotations
 
 import asyncio
@@ -14,13 +14,13 @@ from .engine import SiteError
 from .webhttp import UserError, _log
 from .webviews import names_text
 
-QUESTION_WAIT = 20 * 60  # an unanswered question in a job takes its default after this
+QUESTION_WAIT = 20 * 60  # seconds; an unanswered question takes its default after this
 
 
 # ---------------------------------------------------------------- background jobs
 
 class Job:
-    """One club-site task (test login, buddy list ...) running in its own thread."""
+    """One club-site task, run in its own thread."""
 
     def __init__(self, kind: str, title: str):
         self.id = secrets.token_hex(6)
@@ -29,7 +29,7 @@ class Job:
         self.done = False
         self.ok: bool | None = None
         self.question: dict | None = None
-        self.data: Any = None  # a job's result for the page (court check, calendar)
+        self.data: Any = None  # result shown on the page (kind-specific)
         self._answer: bool | None = None
         self._answered = threading.Event()
 
@@ -55,7 +55,7 @@ class Job:
 
 
 def send_test_email(cfg: config.Config, say) -> bool:
-    """The Settings page's "Send test email": one short email, and what happened."""
+    """Send one test email. Returns True if sent; say() gets the outcome."""
     ok, why = mail.send(cfg, "Test", "This is a test email from WAC Court Booker. After each booking "
                                      "run you'll get a short one like it saying how it went.")
     say(f"Test email {why}." if ok else f"The test email wasn't sent: {why}.")
@@ -225,12 +225,11 @@ class JobsMixin:
         raise UserError("Unknown check.")
 
     def _host_logins(self, cfg: config.Config, login: Login, items: list, say) -> None:
-        """Tag each reservation with the saved login that booked it (`host_login`), the
-        one that can cancel it. A saved login whose member name isn't known yet is
-        signed in once to learn it."""
+        """Set each item's `host_login`: the saved login that booked it, or None.
+        Signs in once per saved login whose member name is unknown."""
         own = login.nickname
         for it in items:
-            # A host that couldn't be read: the login viewing is the best guess for its own list.
+            # Unreadable host: the viewing login is the guess for its own items.
             it["host_login"] = (people.login_for_host(cfg, it.get("host", "")) if it.get("host")
                                 else own if it.get("mine") else None)
         if not any(not it["host_login"] and it.get("host") for it in items):
@@ -239,7 +238,7 @@ class JobsMixin:
         for lg in cfg.logins:
             if lg.nickname == own or (saved.get(lg.nickname) or {}).get("member"):
                 continue
-            try:  # signing in saves the member name (Live keeps it)
+            try:  # sign-in stores the member name
                 self.live.run(cfg, lg, lambda site: asyncio.sleep(0), say)
             except SiteError:
                 continue
@@ -248,7 +247,7 @@ class JobsMixin:
                 it["host_login"] = people.login_for_host(cfg, it.get("host", ""))
 
     def _live_work(self, job: Job, cfg: config.Config, login: Login, fn, retry: bool = True) -> Callable:
-        """A job through the warm club session; its result goes to job.data."""
+        """Run `fn` in the warm club session; result goes to job.data. Returns True if a result came back."""
         def work():
             try:
                 job.data = self.live.run(cfg, login, fn, job.say, retry=retry)
@@ -273,7 +272,7 @@ class JobsMixin:
         return bool(self.job and not self.job.done)
 
     def quit(self) -> dict:
-        """Setup asks the page server to stop before it updates the app (never mid-job)."""
+        """Ask the page server to stop (before an app update). Refused while a job runs."""
         if self.busy():
             return {"ok": False, "errors": ["A check is still running."]}
         self.stop_requested = True

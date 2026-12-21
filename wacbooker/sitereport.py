@@ -13,12 +13,13 @@ from .sitedata import (court_label, detail_host, DETAIL_URL, JS_REPORT_ROWS, JS_
 
 
 class ReportMixin:
-    """The Reservation Report, reservation details and cancelling. Mixed into ClubSite."""
+    """Reservation Report reads and cancellation. Mixed into ClubSite."""
 
     # ---------------------------------------------------------------- report
     async def reservation_rows(self, date: str, require_rows: bool = False) -> list[str]:
-        """Row texts of the Reservation Report around `date`. With
-        require_rows, an empty report after 60 s raises (unknown, not absent)."""
+        """Row texts of the Reservation Report for date-1 to date+1 (m/d/Y). Without require_rows:
+        [] once empty for 20 s (25 s max). With require_rows: waits up to 60 s, then raises
+        SiteError if still empty (unknown, not absent)."""
         d = datetime.strptime(date, "%m/%d/%Y")
         frm, to = (d - timedelta(days=1)).strftime("%m/%d/%Y"), (d + timedelta(days=1)).strftime("%m/%d/%Y")
         await self.goto(REPORT_URL, timeout=90)
@@ -51,7 +52,8 @@ class ReportMixin:
                 return []
 
     async def reservations(self, frm: str, to: str, family: bool = False) -> list[dict]:
-        """Every reservation from `frm` to `to` (m/d/Y), from the Reservation Report."""
+        """Reservations from frm to to (m/d/Y) via the Reservation Report, family included if
+        `family`. Returns parse_report output. Raises SiteError if the report doesn't finish in 60 s."""
         await self.goto(REPORT_URL, timeout=90)
         origin = await self.js(JS_REPORT_RUN, [frm, to, bool(family)])
         if origin is None:
@@ -71,17 +73,17 @@ class ReportMixin:
         return parse_report(await self.js(JS_REPORT_TABLE) or [])
 
     async def reservation_host(self, guid: str) -> str:
-        """The name of whoever hosts a reservation, from its detail page (read-only).
-        Only the host can cancel a reservation, so this tells the app which login to use."""
+        """Host name of reservation `guid` (36-char hex), read from its detail page. Read-only.
+        Only the host can cancel, so this picks the login."""
         if not re.fullmatch(r"[0-9a-f-]{36}", guid or ""):
             raise SiteError("that reservation id doesn't look right")
         await self.goto(DETAIL_URL.format(guid=guid), timeout=90)
         return detail_host(await self.body(4000))
 
     async def cancel_reservation(self, guid: str, expect: dict) -> str:
-        """Cancel one reservation by its id, after checking its detail page shows the
-        expected date and time. Returns "" once the club confirms it (kept as a string
-        for a future club message worth showing)."""
+        """Cancel reservation `guid` once its detail page shows expect's date (m/d/Y), start and
+        end (minutes). Returns "" when the club confirms. Raises SiteError if the page doesn't
+        match, has no Cancel button, or no confirmation comes within 60 s."""
         if not re.fullmatch(r"[0-9a-f-]{36}", guid or ""):
             raise SiteError("that reservation id doesn't look right")
         await self.goto(DETAIL_URL.format(guid=guid), timeout=90)
@@ -107,7 +109,7 @@ class ReportMixin:
         while time.time() < end:
             if "CANCELED" in (await self.url()).upper():
                 self.log(f"cancelled the reservation on {expect['date']} at {clubtime.fmt_time(expect['start'])}")
-                return ""  # the popup's text is only the club's "are you sure" question
+                return ""
             await asyncio.sleep(1)
         raise SiteError("the club site didn't confirm the cancellation")
 
@@ -119,8 +121,8 @@ class ReportMixin:
         return report_has(rows, slot)
 
     async def cancel(self, slot: Slot, tries: int = 3) -> None:
-        """Cancel one reservation via the Reservation Report: the test booking, and a
-        booking's guard slot once the booking itself is settled."""
+        """Cancel the reservation matching slot (date, start, end, court) via the Report, up to
+        `tries` attempts. Raises SiteError if it never succeeds."""
         want_time = f"{clubtime.fmt_time(slot.start)} to {clubtime.fmt_time(slot.end)}"
         last = ""
         for n in range(1, tries + 1):
@@ -138,8 +140,7 @@ class ReportMixin:
                 if not await self.wait_for("!!document.querySelector('#ctl00_pageContentHolder_btnCancelSchedule')", 60, 1):
                     raise SiteError("cancel: no Cancel button on the reservation")
                 await self.js("() => { document.querySelector('#ctl00_pageContentHolder_btnCancelSchedule').click(); return 1; }")
-                # The Yes button is always in the page, hidden; clicking it before the
-                # confirm box opens does nothing. Wait until it's actually showing.
+                # Yes is in the page but hidden until the confirm box opens: wait for it to show.
                 await asyncio.sleep(2)
                 yes = await self.wait_for(
                     "() => { const b = document.querySelector('#ctl00_pageContentHolder_ctrlPopup_btnYes');"

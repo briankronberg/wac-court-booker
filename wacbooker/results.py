@@ -1,10 +1,8 @@
-"""The run ledger: results.jsonl, one line per outcome, booking note, test booking or cancel.
+"""Run ledger: results.jsonl, one JSON line per outcome, booking note, test booking or cancel.
 
-Every line is written here and only read here. Outcomes always carry the day and the
-part, so later runs can find them. A booking attempt carries its login; a line about
-the whole part (missed, skipped, no saved password) carries none. Older lines are read
-by fixed rules: no part means the main part, no login means the booking's own login,
-and a line with no day never answers a question about a day.
+Outcomes carry the day and the part. Booking attempts carry their login; whole-part
+lines (missed, skipped, no saved password) carry none. Read rules: no part means MAIN,
+no login means the booking's own login, no day matches no day.
 """
 from __future__ import annotations
 
@@ -14,7 +12,7 @@ from datetime import date, datetime
 from . import paths
 from .config import PartKey
 
-# Parts as saved in the file. The guard slot keeps its older name "blocker" on disk.
+# Part keys as stored on disk; the GUARD part is stored as "blocker".
 MAIN, PRIME, NEXT, GUARD = PartKey.MAIN, PartKey.PRIME, PartKey.NEXT, PartKey.GUARD
 GUARD_CANCEL = "blocker-cancel"            # the guard slot's cancel (or keep) after the outcome
 GUARD_NOT_STARTED = "blocker-not-started"  # the guard run couldn't start
@@ -22,28 +20,27 @@ GUARD_NOT_STARTED = "blocker-not-started"  # the guard run couldn't start
 # Rows that count as a part having run for a day.
 _RAN = {GUARD: {GUARD, GUARD_NOT_STARTED}}
 
-SCAN = 300  # lines read back for questions about earlier runs: months of Saturdays
+SCAN = 300  # lines read back for questions about earlier runs
 
 
 # ---------------------------------------------------------------- writing
 
 def outcome(booking: str, day: date, part: PartKey | str, status: str, message: str, *,
             login: str | None = None, kind: str = "run", **details) -> dict:
-    """What one part of a booking came to on `day` (for `login`, when logins book together)."""
+    """Record one part's result for `day`. `login` is set when logins book together. Returns the row."""
     extra = {"login": login} if login else {}
     return _write(kind, booking, status, message, part=part, day=day.isoformat(), **extra, **details)
 
 
 def attempt(booking: str, day: date, part: PartKey | str, res, *, login: str | None = None,
             kind: str = "run", partners: list[str] | None = None) -> dict:
-    """The outcome of a booking attempt, from the engine's result. `partners` are the
-    people `login` booked with, so the page can say who the row was for."""
+    """Record an engine result as an outcome. `partners`: players `login` booked with (stored if given)."""
     slot = getattr(res, "slot", None)
     tries = getattr(res, "attempts", None) or []
     details = {"court": slot.court if slot else None, "slot": slot.describe() if slot else ""}
     if partners is not None:
         details["partners"] = list(partners)
-    if part == GUARD:  # the main run reads these back to cancel it
+    if part == GUARD:  # guard rows keep start and length for the main run's cancel
         details.update(start=slot.start if slot else None, length=slot.length if slot else None)
     else:
         details.update(attempts=len(tries),
@@ -52,7 +49,7 @@ def attempt(booking: str, day: date, part: PartKey | str, res, *, login: str | N
 
 
 def note(booking: str, status: str, message: str) -> dict:
-    """A booking note: about the booking, not tied to a day or part."""
+    """Record a booking-level row: no day, no part."""
     return _write("run", booking, status, message)
 
 
@@ -61,7 +58,7 @@ def test_booking(status: str, message: str) -> dict:
 
 
 def cancelled(what: str, message: str) -> dict:
-    """A reservation cancelled from My reservations."""
+    """Record a reservation cancelled from My reservations."""
     return _write("cancel", what, "cancelled", message)
 
 
@@ -77,9 +74,8 @@ def _write(kind: str, booking: str, status: str, message: str, **extra) -> dict:
 # ---------------------------------------------------------------- questions
 
 def first_part_court(booking: str, day: date, login: str, own: str) -> int | None:
-    """The court `login`'s main part got on `day`, or None if it wasn't booked.
-    `own` is the booking's own login, which older lines without a login belong to.
-    A first part booked with Book Now counts: its second session may run from its own task."""
+    """Court of `login`'s MAIN part on `day`, or None unless booked. `own`: login for rows without one.
+    Book Now rows count as MAIN."""
     for r in _runs(booking, day, login, own, kinds=("run", "book-now")):
         if _part(r) == MAIN:
             return r.get("court") if r.get("status") == "booked" else None
@@ -87,7 +83,7 @@ def first_part_court(booking: str, day: date, login: str, own: str) -> int | Non
 
 
 def guard_slot(booking: str, day: date, login: str, own: str):
-    """The guard slot `login` booked for `day`, if it's still there (not cancelled)."""
+    """Guard slot `login` booked for `day` as a Slot, or None if absent or cancelled."""
     from .engine import Slot
     for r in _runs(booking, day, login, own):
         if _part(r) == GUARD_CANCEL and r.get("status") == "cancelled":
@@ -100,8 +96,7 @@ def guard_slot(booking: str, day: date, login: str, own: str):
 
 
 def guard_settled(booking: str, day: date, login: str, own: str) -> str | None:
-    """How `login`'s guard slot on `day` was last settled ('cancelled', 'failed' or
-    'kept'), or None if nothing has settled it."""
+    """Last settle status of `login`'s guard on `day`: 'cancelled', 'failed', 'kept', or None."""
     for r in _runs(booking, day, login, own):
         if _part(r) == GUARD_CANCEL:
             return r.get("status")
@@ -115,8 +110,7 @@ def already_ran(booking: str, day: date, part: PartKey | str) -> bool:
 
 
 def shown(n: int = 40, everything: bool = False) -> tuple[list[dict], int]:
-    """The last n rows for What happened, oldest first, and how many Clear hid.
-    A guard slot's cancel row is folded into its booking's row (see _folded)."""
+    """Last n rows, oldest first, and the count hidden by Clear. Guard-cancel rows folded (see _folded)."""
     rows = _recent(n)
     hidden = 0
     since = "" if everything else cleared_at()
@@ -132,15 +126,14 @@ def shown(n: int = 40, everything: bool = False) -> tuple[list[dict], int]:
 
 
 # ---------------------------------------------------------------- Clear on What happened
-# Clear only hides rows from the page and the menu. results.jsonl is kept whole: later
-# runs read it (missed runs, guard slots) and the log keeps it.
+# Clear hides rows on the page and in the menu only; results.jsonl is never truncated.
 
 def _cleared_file():
     return paths.home() / "results-cleared.txt"
 
 
 def cleared_at() -> str:
-    """When the page was last cleared (ISO time), or ""."""
+    """Clear time (ISO), or "" if never cleared."""
     try:
         return _cleared_file().read_text(encoding="utf-8").strip()
     except OSError:
@@ -197,10 +190,8 @@ def _after(r: dict, cut: datetime) -> bool:
 
 
 def _folded(rows: list[dict]) -> list[dict]:
-    """A booking settles its guard slot before its own row is written, so the guard's
-    row lands first and reads as if the guard went before the booking. Its text is
-    already on the end of the booking's row, so that guard row is left out. A guard
-    row with no such booking row (the backstop's) stays."""
+    """Drop each guard-cancel row whose text is already in a later run row of the same
+    booking and day (the guard settles before the booking writes its row). Others stay."""
     def covered(i: int, g: dict) -> bool:
         text = (g.get("message") or "").strip()
         return bool(text) and any(

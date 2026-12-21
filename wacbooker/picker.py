@@ -1,12 +1,10 @@
 """Arrow-key list picker for the Windows console.
 
-Up/Down (and PgUp/PgDn, Home/End) move, typing narrows the list, Backspace un-types,
-Enter chooses, Esc goes back. The last row is always "Someone not on this list", for
-partners who aren't on the buddy list, such as family members on the club account.
+Up/Down, PgUp/PgDn, Home/End move; typing narrows; Backspace un-types; Enter chooses;
+Esc returns None. The last row is always OTHER.
 
-The picking logic (PickState) is separate from the drawing and keys, so it's unit-tested
-without a console. available() is False when input isn't a real console (piped or
-redirected); callers then fall back to typed answers.
+PickState holds the picking logic, apart from drawing and keys. available() is False
+when stdin or stdout is not a console; callers then fall back to typed input.
 """
 from __future__ import annotations
 
@@ -63,7 +61,7 @@ class PickState:
         elif len(k) == 1 and k.isprintable():
             self.typed += k
             self.cursor = 0
-        # Keep the cursor on screen.
+        # Keep cursor within the visible rows [top, top + rows).
         if self.cursor < self.top:
             self.top = self.cursor
         elif self.cursor >= self.top + self.rows:
@@ -77,7 +75,7 @@ _vt_ready: bool | None = None
 
 
 def _enable_vt() -> bool:
-    """Turn on ANSI cursor codes for this console (Windows 10 and later)."""
+    """Enable ANSI escape codes on the stdout console. Returns False if that fails."""
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
@@ -123,7 +121,7 @@ def pick(title: str, names: list[str], note: str = "") -> str | None:
     st = PickState(list(names))
     height = 0
     out = sys.stdout
-    out.write("\x1b[?25l")  # hide the cursor while drawing
+    out.write("\x1b[?25l")  # hide cursor
     try:
         while not st.done:
             shown = st.shown()
@@ -142,7 +140,7 @@ def pick(title: str, names: list[str], note: str = "") -> str | None:
             if note:
                 lines.append(f"  {note}")
             if height:
-                out.write(f"\x1b[{height}F")  # back to the top of the last drawing
+                out.write(f"\x1b[{height}F")  # cursor up to the first line of the last drawing
             for ln in lines:
                 out.write("\x1b[2K" + ln + "\n")
             out.flush()

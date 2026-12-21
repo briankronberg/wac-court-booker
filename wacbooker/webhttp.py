@@ -24,17 +24,19 @@ def _log(msg: str) -> None:
 
 
 class UserError(Exception):
-    """A problem to show the person as it is."""
+    """Message is returned to the client unchanged."""
 
 
 # ---------------------------------------------------------------- HTTP
 
 def make_handler(app: WebApp, token: str, port_ref: list[int]):
+    """Request handler class for `app`. API calls must send `token` in X-WACB-Token and a
+    Host of 127.0.0.1 or localhost on port `port_ref[0]`."""
     class Handler(BaseHTTPRequestHandler):
         server_version = "WACCourtBooker"
         sys_version = ""
 
-        def log_message(self, fmt, *args):  # no stderr under pythonw, and no request bodies in logs
+        def log_message(self, fmt, *args):  # silent: no stderr, no request bodies logged
             pass
 
         def _host_ok(self) -> bool:

@@ -1,5 +1,5 @@
-"""Court availability from the club's web service: the merge, the calendar cells,
-court checks with and without a ball machine, and the jobs (offline)."""
+"""Court availability from the club web service: merge, calendar cells, court checks
+(with and without ball machine), jobs."""
 import asyncio
 import json
 import time
@@ -10,14 +10,14 @@ from wacbooker import people
 from wacbooker import runner, site as S, web
 
 from conftest import REAL_JOB_WORK
-from test_web import add_login, call, srv  # noqa: F401  (fixture)
+from test_web import add_login, call, srv  # noqa: F401
 
 DAY = date(2026, 12, 4)
-EARLY = datetime(2026, 11, 26, 9, 0)  # "now", well before DAY
+EARLY = datetime(2026, 11, 26, 9, 0)  # now, before DAY
 
 
 def day_of(*ranges):
-    """The web service's 1440 {TimeId, IsAvailable} list, free in [a, b) ranges."""
+    """1440 {TimeId, IsAvailable} entries (one per minute); free in [a, b) ranges."""
     return [{"TimeId": t, "IsAvailable": any(a <= t < b for a, b in ranges)} for t in range(1440)]
 
 
@@ -68,9 +68,9 @@ def test_day_availability_combines_court_service_and_club_hours():
     site = FakeApi(table())
     av = asyncio.run(site.day_availability("12/04/2026", machines=True))
     assert set(av["courts"]) == {2, 3, 4, 5, 6, 8, 9, 10}
-    assert S.free_for(av["courts"][8], 1290, 30) and not S.free_for(av["courts"][8], 1320, 30)  # club closes at 10
+    assert S.free_for(av["courts"][8], 1290, 30) and not S.free_for(av["courts"][8], 1320, 30)  # club closes 10:00 PM
     assert not S.free_for(av["courts"][3], 480, 30) and av["booked"][3] == [(480, 540, "Not Shown", 1)]
-    # The Genie is free outside its own bookings, in either its regular or Prime Time service.
+    # Genie free outside its bookings, in either service (regular or Prime Time).
     assert S.free_for(av["machines"]["genie"], 540, 60) and not S.free_for(av["machines"]["genie"], 420, 30)
     sent = [p for m, p in site.calls if m == "GetSchedulerResourceAvailability"][0]
     assert sorted(sent["resourceIds"]) == sorted(S.RESOURCE_TO_COURT)  # every court, not just 2-6
@@ -133,7 +133,7 @@ class FakeLive:
 
 def test_court_check_and_calendar_jobs(srv, monkeypatch):
     add_login(srv)
-    monkeypatch.setattr(web.WebApp, "_job_work", REAL_JOB_WORK)  # the fixture stubs it; use the real one
+    monkeypatch.setattr(web.WebApp, "_job_work", REAL_JOB_WORK)  # real job work, not the fixture stub
     srv.app._live = FakeLive()
 
     _, r = call(srv, "/api/job", {"kind": "court-check", "date": "2026-12-04", "time": 600, "length": 90,
@@ -179,6 +179,6 @@ def test_calendar_names_booked_cells():
             b["HostName"] = "Ort, S."
     site = FakeApi(t)
     site.member_name = "Sam Ortiz"
-    out = asyncio.run(views.calendar_on(site, DAY, lambda m: None))  # no buddies file in the test folder
+    out = asyncio.run(views.calendar_on(site, DAY, lambda m: None))  # no buddies file
     assert out["cells"]["3"][480] == "booked" and out["who"]["3"][480] == "S. Ortiz"
     assert out["who"]["3"].get(600) is None and out["who"]["4"] == {}

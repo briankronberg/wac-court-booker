@@ -1,7 +1,5 @@
-# Fetches PowerShell 7 into %LOCALAPPDATA%\WAC Court Booker\pwsh for PCs without
-# winget. setup.cmd runs this with Windows PowerShell 5.1, the only PowerShell such a
-# PC has; everything else in setup runs in PowerShell 7.
-# The download is checked against the SHA-256 that Microsoft publishes for the release.
+# Installs PowerShell 7 into %LOCALAPPDATA%\WAC Court Booker\pwsh. Run by setup.cmd under Windows PowerShell 5.1.
+# Download checked against the pinned SHA-256 (Microsoft's published hash). Exit 0 = installed, 1 = failed.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

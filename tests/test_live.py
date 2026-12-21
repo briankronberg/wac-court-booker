@@ -19,7 +19,7 @@ def test_a_new_session_signs_in_and_runs(monkeypatch):
     started = []
 
     async def start(cfg, login, log):
-        log("starting")  # the log is a real tagged logger
+        log("starting")
         started.append(login.username)
         return _Site()
     monkeypatch.setattr(session, "start", start)
@@ -30,6 +30,6 @@ def test_a_new_session_signs_in_and_runs(monkeypatch):
         lg = Login("me", "jsmith")
         assert lv.run(Config(), lg, fn, lambda m: None, timeout=10) == "read"
         assert lv.run(Config(), lg, fn, lambda m: None, timeout=10) == "read"
-        assert started == ["jsmith"]  # the second call reuses the session
+        assert started == ["jsmith"]  # second run reuses the session
     finally:
         lv.close()

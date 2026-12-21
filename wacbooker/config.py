@@ -1,8 +1,7 @@
 """bookings.yaml: load, check, save.
 
-The menu edits the file through ruamel.yaml's round-trip mode, so comments a
-person adds by hand survive. `load()` returns both the raw document (for
-editing) and a checked `Config`, with every mistake explained in plain words.
+Edits go through ruamel.yaml round-trip mode, which keeps hand-added comments.
+`load()` returns the raw document and a checked `Config` whose errors are plain-language messages.
 """
 from __future__ import annotations
 
@@ -23,12 +22,11 @@ from . import clubtime, paths
 COURTS = (2, 3, 4, 5, 6, 8, 9, 10)
 LENGTHS = (30, 60, 90)
 PARTNERS_FOR = {"singles": 1, "doubles": 3, "machine": 0}
-# Ball machines: which one to book. "either" tries the Genie first (it works with a
-# phone app), then the regular one.
+# Ball machine choice. "either" tries genie first, then regular.
 MACHINES = ("genie", "regular", "either")
 MACHINE_TEXT = {"genie": "Genie ball machine", "regular": "regular ball machine",
                 "either": "ball machine (Genie first)"}
-MACHINE_COURTS = (2, 3, 8, 9, 10)  # the courts a ball machine goes on
+MACHINE_COURTS = (2, 3, 8, 9, 10)  # courts that take a ball machine
 BROWSERS = ("hidden", "edge", "chrome")
 PER_DAY_CAP = 2
 
@@ -84,8 +82,8 @@ class Login:
 
 
 class PartKey(StrEnum):
-    """Which part of a booking a run books. The value is what's saved in results and
-    passed as --part; the guard slot keeps its older name "blocker" there."""
+    """Part of a booking that one run books. Values are the --part argument and the saved
+    result key; GUARD's value is "blocker"."""
     MAIN = "main"
     PRIME = "prime"
     NEXT = "next"
@@ -98,16 +96,15 @@ class PartKey(StrEnum):
 
     @property
     def task_suffix(self) -> str:
-        """Added to the scheduled task's name (and the guard run's lock). Existing tasks
-        carry these names, so they don't change."""
+        """Appended to the scheduled task name and the guard run's lock."""
         return " (blocker)" if self is PartKey.GUARD else self.label
 
 
 @dataclass(frozen=True)
 class Part:
-    """What one scheduled run books. Most bookings are one part ("main"). A singles
-    booking that runs into or out of Prime Time is two: the regular hours ("main",
-    1 week and 1 hour ahead) and the Prime Time hours ("prime", 24 hours ahead)."""
+    """What one scheduled run books. Most bookings are one part ("main"). A singles or
+    machine booking that crosses Prime Time is two: "main" (regular hours, 1 week and
+    1 hour ahead) and "prime" (Prime Time hours, 24 hours ahead)."""
     key: PartKey
     time: int
     length: int
@@ -120,9 +117,8 @@ class Part:
 
 @dataclass
 class Member:
-    """One login in a booking and the partners it books with. A booking's first member
-    is its own `login` and `partners`; `also` adds more logins that book at the same
-    time, each on its own court, side by side when the courts allow."""
+    """One login and its partners. A booking's first member is its `login` and `partners`;
+    `also` adds logins that book at the same time, each on its own court."""
     login: str
     partners: list[str]
 
@@ -140,7 +136,7 @@ class Booking:
     date: date | None = None     # one-off
     shorter_ok: bool = False
     then: int = 0                # a second session right after the first: 30, 60 or 90 minutes
-    blocker: bool = False        # a guard slot right before the main part, cancelled once it's booked
+    blocker: bool = False        # guard slot, 60 min before the main part; cancelled after booking
     skip: list[date] = field(default_factory=list)
     active: bool = True
     machine: str | None = None   # play: machine only
@@ -157,7 +153,7 @@ class Booking:
 
     @property
     def what(self) -> str:
-        """'Singles', 'Doubles' or 'Genie ball machine'..., for people."""
+        """Display name, e.g. 'Singles' or 'Genie ball machine'."""
         if self.play == "machine":
             t = MACHINE_TEXT.get(self.machine or "either", "ball machine")
             return t[0].upper() + t[1:]
@@ -187,8 +183,7 @@ class Booking:
 
     @property
     def reservations(self) -> int:
-        """How many reservations each login gets on the day (the club allows 2).
-        A blocker is a guard slot cancelled in the same session, so it doesn't count."""
+        """Reservations per login per day. The guard part is excluded: it is cancelled in the same session."""
         return sum(1 for p in self.parts if p.key != PartKey.GUARD)
 
     @property
@@ -197,9 +192,8 @@ class Booking:
 
     @property
     def parts(self) -> list[Part]:
-        """Prime Time limits singles and ball machines; doubles is always one part.
-        A blocker is one more part ("blocker"), the hour before the main part's start.
-        A second session (`then`) is one more part ("next"), right after the first."""
+        """Parts in run order. Doubles is always one part; singles and machines split at
+        Prime Time. "blocker" is 60 min before "main"; "next" starts at the booking's end."""
         if self.play not in ("singles", "machine") or self.weekday is None:
             out = [Part(PartKey.MAIN, self.time, self.length, False)]
         else:
@@ -238,7 +232,7 @@ class Booking:
         return next((p for p in self.parts if p.key == key), None)
 
     def for_part(self, key: PartKey = PartKey.MAIN) -> "Booking":
-        """This booking cut down to one part, for the engine."""
+        """Copy of this booking with time and length set to the given part."""
         p = self.part(key)
         return replace(self, time=p.time, length=p.length, courts=list(self.courts))
 
@@ -358,7 +352,7 @@ def _parse_partners(raw: dict, label: str, errs: list[str], play: str) -> list[s
 
 def _parse_also(raw: dict, label: str, errs: list[str], play: str, login: str,
                 partners: list[str]) -> list[Member]:
-    """The other logins of a coordinated booking, each with its partners."""
+    """Extra logins (`also`), each with its partners. Ball machine bookings have none."""
     also: list[Member] = []
     also_raw = raw.get("also") or []
     if isinstance(also_raw, dict):
@@ -614,7 +608,7 @@ def check(cfg: Config, now: datetime | None = None) -> None:
             if key in seen:
                 continue
             same = [x for x in active if lg in logins_of(x) and _days_overlap(x, b)]
-            # A booking split at Prime Time, or with a second session, makes two reservations.
+            # A booking split at Prime Time, or with a second session, counts as two reservations.
             n = sum(x.reservations for x in same)
             if n > PER_DAY_CAP:
                 seen.add(key)
@@ -679,7 +673,7 @@ def load(path: Path | None = None) -> tuple[Any, Config]:
     text = path.read_text(encoding="utf-8") if path.exists() else TEMPLATE
     try:
         doc = _yaml().load(text)
-    except Exception as e:  # noqa: BLE001 -- any YAML syntax error
+    except Exception as e:  # noqa: BLE001
         cfg = Config()
         mark = getattr(e, "problem_mark", None)
         where = f" (line {mark.line + 1})" if mark else ""
@@ -717,9 +711,9 @@ def _seq(doc: Any, key: str) -> CommentedSeq:
 
 def auto_name(play: str, partners: list[str], day: int | None, one_off: date | None, minutes: int,
               taken: list[str] = (), machine: str | None = None) -> str:
-    """A booking's name, made from what it books: 'Tue 6:00 PM singles with Andrea', or
+    """A booking's name from what it books: 'Tue 6:00 PM singles with Pat', or
     'Sat 12/19 6:00 PM doubles with Pat, Sam, Kim' for a one-off. Partners by first name.
-    Gets ' (2)', ' (3)' ... if another booking already has that name."""
+    Appends ' (2)', ' (3)' ... if another booking already has that name."""
     when = clubtime.DAYS[day][:3] if day is not None else (
         f"{one_off:%a} {one_off.month}/{one_off.day}" if one_off else "")
     firsts = [p.split()[0] for p in partners if p.split()]
@@ -826,5 +820,5 @@ def set_setting(doc: Any, key: str, value: Any) -> None:
 
 
 def prune_skips(b: Booking, today: date) -> list[date]:
-    """Skip dates that are still ahead (old ones can be dropped)."""
+    """Skip dates from yesterday on. Earlier dates are dropped."""
     return [d for d in b.skip if d >= today - timedelta(days=1)]

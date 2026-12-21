@@ -1,4 +1,4 @@
-"""The run ledger (results.py): what's written, and what later runs and the pages read back."""
+"""Run ledger (results.py): rows written, and what later runs and pages read back."""
 import json
 from datetime import date
 
@@ -36,11 +36,11 @@ def test_a_guard_slot_round_trips_until_it_is_cancelled():
 
 
 def test_already_ran_matches_parts_exactly():
-    # The main run cancels the guard slot; that row isn't the guard run having run.
+    # GUARD_CANCEL row is not a GUARD run.
     results.outcome("Sat", DAY, results.GUARD_CANCEL, "cancelled", "Cancelled the guard slot.")
     assert not results.already_ran("Sat", DAY, results.GUARD)
     assert not results.already_ran("Sat", DAY, results.MAIN)
-    # A guard run that couldn't start did run.
+    # GUARD_NOT_STARTED counts as a GUARD run.
     results.outcome("Sat", DAY, results.GUARD_NOT_STARTED, "not_booked", "Not booked: locked.")
     assert results.already_ran("Sat", DAY, results.GUARD)
 
@@ -64,7 +64,7 @@ def test_older_lines_without_a_part_or_login_are_the_main_part_of_the_own_login(
 
 
 def test_what_happened_folds_the_guard_cancel_for_the_page_and_the_menu():
-    # The guard's cancel is written just before the booking's own row, which carries its text.
+    # GUARD_CANCEL row precedes the booking's MAIN row, which carries its text.
     results.outcome("Sat", DAY, results.GUARD_CANCEL, "cancelled", "Cancelled the guard slot (Ct 5).", login="me")
     results.outcome("Sat", DAY, results.MAIN, "booked", "Booked: Ct 5. Cancelled the guard slot (Ct 5).", login="me")
     rows, hidden = results.shown(15)
@@ -75,4 +75,4 @@ def test_a_first_part_booked_with_book_now_feeds_the_second_session_task():
     res = RunResult("booked", "Booked: Ct 7", slot=Slot("03/20/2027", 420, 60, 7))
     results.attempt("Sat", DAY, results.MAIN, res, login="me", kind="book-now")
     assert results.first_part_court("Sat", DAY, "me", "me") == 7
-    assert not results.already_ran("Sat", DAY, results.MAIN)  # the scheduled main run isn't skipped by it
+    assert not results.already_ran("Sat", DAY, results.MAIN)  # book-now row doesn't mark MAIN as ran

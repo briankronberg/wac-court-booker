@@ -1,19 +1,12 @@
-"""The club site (Spectrum NG, WAC Hartland), driven with Playwright.
+"""The club site (Spectrum NG), driven with Playwright.
 
-Selectors and flows come from the author's working system, where they were
-proven on real booking mornings:
-- login form fields and the "Welcome, <name> (<member #>)" line;
-- the court grid (BookSchedule.aspx) and its time-of-day search, because the
-  default view lists only the first few start times of the day;
-- slot links matched on start, end and resource id (each row is duplicated in
-  the page, so only the first match is clicked);
-- the "Booking Details" dialog, then the participants page
-  (AddFamilyMembersScheduler.aspx) where host and partner rows are ticked;
-- "Continue to Cart" (the commit), the confirmation page
-  (CurrentScheduleDetail.aspx) and the Reservation Report.
+Pages: login (fields and "Welcome, <name> (<member #>)" line), court grid
+(BookSchedule.aspx, with its time-of-day search), Booking Details dialog, participants
+page (AddFamilyMembersScheduler.aspx), Continue to Cart, confirmation
+(CurrentScheduleDetail.aspx) and the Reservation Report.
 
-The password is fetched only when the login form needs it. The session keeps
-it so `log()` can replace it with "[hidden]" in every line it writes.
+The password is fetched only when the login form needs it. The session keeps it so
+`log()` replaces it with "[hidden]" in every line.
 """
 from __future__ import annotations
 
@@ -28,8 +21,7 @@ from .engine import SiteError, Slot
 from .sitebook import BookingMixin
 from .sitegrid import GridMixin
 from .sitereport import ReportMixin
-# The addresses, page scripts and page-reading helpers live in sitedata; they stay
-# importable from here.
+# Re-exported from sitedata.
 from .sitedata import (API_PATH, BASE, both, BUDDY_URL, court_from, court_label, COURT_TO_RESOURCE,
                        COURT_WORDS, DAY_MINUTES, detail_host, DETAIL_URL, family_from, FAMILY_URL,
                        FIRST_START, LAST_END,
@@ -55,7 +47,7 @@ class ClubSite(GridMixin, BookingMixin, ReportMixin):
         self.show_window = show_window
         self._log = log or (lambda m: None)
         self.member_name = ""
-        self.family: list[str] | None = None  # set once a participants page was read
+        self.family: list[str] | None = None  # None until a participants page is read
         self.pw = None
         self.ctx = None
         self.br = None
@@ -64,8 +56,8 @@ class ClubSite(GridMixin, BookingMixin, ReportMixin):
         self.family_url = ""
         self.staged: Slot | None = None
         self.last_fresh = 0.0
-        self.fresh_gap = 0.5   # fresh loads go back to back while the rows are off
-        self.row_watch = 2.0   # rows that are on show within a moment of the page
+        self.fresh_gap = 0.5   # min seconds between fresh loads of the participants page
+        self.row_watch = 2.0   # max seconds to wait for partner rows after a fresh load
         self.confirm_wait = 60.0
 
     # ---------------------------------------------------------------- plumbing
@@ -136,7 +128,7 @@ class ClubSite(GridMixin, BookingMixin, ReportMixin):
             pass
         self.pw = self.ctx = self.br = self.page = None
         prof, self._profile = getattr(self, "_profile", None), None
-        if prof is not None:  # a throwaway profile: sign-in is fresh every run anyway
+        if prof is not None:  # throwaway profile, removed on close
             import shutil
             shutil.rmtree(prof, ignore_errors=True)
 
@@ -154,7 +146,7 @@ class ClubSite(GridMixin, BookingMixin, ReportMixin):
         except Exception as e:  # noqa: BLE001
             raise SiteError(f"page didn't load: {why(e, 120)}") from e
         try:
-            await self.page.evaluate(SHIM)  # the site's own scripts replace window.confirm
+            await self.page.evaluate(SHIM)  # re-install the dialog stubs after the site's scripts
         except Exception:  # noqa: BLE001
             pass
 

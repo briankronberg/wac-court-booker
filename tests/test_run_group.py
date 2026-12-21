@@ -1,4 +1,4 @@
-"""Coordinated logins, end to end: every login in a booking books at the same time."""
+"""Group logins end to end: all logins in a booking book at the same time."""
 import asyncio
 from datetime import date, timedelta
 
@@ -70,7 +70,7 @@ def test_main_part_court_belongs_to_a_login(tmp_path, monkeypatch):
     results.outcome("g", d, "main", "booked", "x", login="partner", court=4)
     assert results.first_part_court("g", d, "me", "me") == 3
     assert results.first_part_court("g", d, "partner", "me") == 4
-    # records written before coordinated logins existed have no login: they are the booking's own
+    # rows without a login belong to the booking's own login
     results.outcome("old", d, "main", "booked", "x", court=5)
     assert results.first_part_court("old", d, "me", "me") == 5
     assert results.first_part_court("old", d, "partner", "me") is None
@@ -106,7 +106,7 @@ def test_run_booking_group_needs_every_members_password(tmp_path, monkeypatch):
     assert any("partner" in m and "no saved password" in m for _, m in toasts)
     assert [(r["status"], r["part"], r["day"]) for r in saved_rows()] == [
         ("not_booked", "main", occurrence().day.isoformat())]
-    # a second trigger for the same window sees it and stays quiet
+    # already_ran is True after a not-booked run
     assert results.already_ran("Tuesday together", occurrence().day, "main")
 
 

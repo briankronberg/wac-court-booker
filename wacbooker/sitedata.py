@@ -11,8 +11,8 @@ from .engine import Slot
 
 
 def why(e: BaseException, n: int = 120) -> str:
-    """First line of an error, never empty: a timeout's message is often blank, and
-    an empty message once broke the error handling itself ("list index out of range")."""
+    """First non-blank line of str(e), cut to n chars. Never empty: falls back to
+    "timed out" for timeouts, else the exception class name."""
     for line in str(e).splitlines():
         if line.strip():
             return line.strip()[:n]
@@ -28,8 +28,8 @@ REPORT_URL = (BASE + "/Members/Reports/ReservationReport.aspx"
 GRID_URL = (BASE + "/Members/Scheduler/BookSchedule.aspx?siteid=758"
             "&catid=12da3b14-effb-4a17-8a40-3e3aac6de380&provid=0&serviceid={svc}&d={d}&du={du}")
 
-# Services on the Tennis Courts page. Evening singles use "Primetime Singles",
-# so singles looks in both and uses whichever lists the requested start.
+# Services per play type. Singles has a regular and a Prime Time service;
+# use the one that lists the requested start.
 SERVICES = {
     "doubles": [("1 Doubles", "a9c0c426-cfe9-458e-b598-8be39e874b09")],
     "singles": [("2 Singles", "6c670067-2e76-40ab-bff1-b37ab0ee6fb3"),
@@ -40,17 +40,15 @@ COURT_TO_RESOURCE = {c: r for r, c in RESOURCE_TO_COURT.items()}
 COURT_WORDS = {10: "ten"}
 PROVIDER_TO_MACHINE = {"442": "genie", "121": "regular"}
 
-# The court sheet itself is built in the browser from the club's JSON web service
-# (Library/OlsService.asmx). Reading it directly takes one call per day instead of
-# paging through the list 15 rows at a time.
+# Court sheet data: JSON web service (Library/OlsService.asmx), one call per day.
 SITE_ID = "758"
 API_PATH = "/LCRAC/Library/OlsService.asmx/"
 DAY_MINUTES = 1440
-FIRST_START, LAST_END = 5 * 60, 22 * 60  # the club's tennis hours
+# Minutes after midnight: slots start at or after FIRST_START and end by LAST_END.
+FIRST_START, LAST_END = 5 * 60, 22 * 60
 
-# Ball machines are "providers" on their own services, and only go on some courts.
-# Prime Time has its own services, like singles.
-# Each machine: (service name, guid, numeric id) for regular hours, then Prime Time.
+# Ball machines: each has a provider id and (service name, guid, numeric id) for
+# regular hours, then Prime Time. Machines go only on MACHINE_COURTS.
 MACHINES = {
     "genie": {"label": "Genie ball machine", "short": "Genie", "provider": "442", "provider_name": "Genie M.",
               "services": [("3.01 Genie Ball Machine", "8f3e617f-fe3a-496b-8203-75c5dc6b4c93", 1064),
@@ -71,7 +69,7 @@ JS_API = r"""async ([url, body]) => {
 
 
 def minutes(avail: list[dict] | None) -> list[bool]:
-    """The web service's day (1440 {TimeId, IsAvailable}) as one flag per minute."""
+    """Web service day (1440 {TimeId, IsAvailable}) to 1440 flags, index = minute after midnight."""
     out = [False] * DAY_MINUTES
     for a in avail or []:
         t = a.get("TimeId")
@@ -81,12 +79,13 @@ def minutes(avail: list[dict] | None) -> list[bool]:
 
 
 def both(*days: list[bool]) -> list[bool]:
-    """Free only where every day says free (as the club page combines them)."""
+    """Per minute: free only where every given day is free."""
     return [all(d[i] for d in days) for i in range(DAY_MINUTES)]
 
 
 def machine_service(key: str, date: str, start: int, length: int) -> tuple:
-    """The machine's service for this slot: its Prime Time one when the slot is in Prime Time."""
+    """Machine's service (name, guid, id) for the slot: Prime Time if the slot is wholly in Prime Time.
+    date m/d/Y; start, length in minutes."""
     m, d, y = (int(x) for x in date.split("/"))
     from datetime import date as _date
     pieces = clubtime.split_prime(_date(y, m, d).weekday(), start, length)
@@ -95,10 +94,12 @@ def machine_service(key: str, date: str, start: int, length: int) -> tuple:
 
 
 def free_for(day: list[bool], start: int, length: int) -> bool:
+    """True if minutes [start, start+length) all free and inside the day."""
     return 0 <= start and start + length <= DAY_MINUTES and all(day[start:start + length])
 
 
 def open_starts(day: list[bool], length: int = 30, step: int = 30) -> list[int]:
+    """Start minutes in [FIRST_START, LAST_END - length] every step min where the slot is free."""
     return [m for m in range(FIRST_START, LAST_END - length + 1, step) if free_for(day, m, length)]
 
 SHIM = ("window.confirm=()=>true;window.alert=(m)=>{};window.prompt=()=>'yes';"
@@ -117,13 +118,12 @@ JS_GRID_MESSAGE = r"""() => { const t = document.body ? document.body.innerText 
   const m = t.match(/[^\n]*(?:is not available|not available on the selected date)[^\n]*/i);
   return m ? m[0].trim().slice(0, 200) : ''; }"""
 
-# The court list (lstResource) starts with only courts 2-6 selected, so courts 8, 9
-# and ten never show unless every court is selected before searching.
+# True when every court in lstResource is selected. Courts 8-10 list only then.
 JS_ALL_COURTS = r"""() => { const r = document.querySelector('select[id$="lstResource"]');
   return !r || Array.from(r.options).every(o => o.selected); }"""
 
-# Search with every court selected, from the latest listed start at or before `want`
-# (null: the whole day). Returns the start searched from (-1 for the whole day).
+# Search with all courts selected, from the latest start <= want (null: whole day).
+# Returns that start (-1 for whole day), 'none' if no start qualifies, null if controls missing.
 JS_TOD_SEARCH = r"""(want) => {
   const s = document.querySelector('#ctl00_pageContentHolder_ddlTimeOfDay');
   const a = document.querySelector('#ancSchSearch');
@@ -153,12 +153,9 @@ JS_DIALOG = r"""(court) => {
     }
   } return 'waiting'; }"""
 
-# The participants page's member table: one row per person, cells Name, Relationship
-# (Main = the signed-in member, Spouse/Child/... = family on the account, Buddy).
-# Every data row counts, whatever its inputs: a family member who already has 2
-# reservations that day shows only a disabled host button and no member checkbox.
-# Each row gives its cells that have text, so a leading checkbox-only cell doesn't
-# shift the columns: [name, relationship, ...].
+# Participants table: one entry per data row, [name, relationship, ...] from the cells
+# with text. Relationship is Main, Buddy or a family relation. Every row is returned.
+# Assertion: at most 2 reservations per login per day; a member at 2 has no checkbox.
 JS_PARTICIPANTS = r"""() => { const g = document.querySelector('table[id$="ctrlMemberBuddy_gridViewMembers"]');
   if (!g) return null;
   return Array.from(g.querySelectorAll('tr')).filter(tr => tr.querySelector('td') && !tr.querySelector('th'))
@@ -167,8 +164,8 @@ JS_PARTICIPANTS = r"""() => { const g = document.querySelector('table[id$="ctrlM
 
 
 def family_from(cells: list[list[str]], me: str = "") -> list[str]:
-    """Family members on the account: participant rows whose relationship isn't
-    Main (the member) or Buddy. Keeps the page's order."""
+    """Family member names from participant rows (relationship not Main or Buddy), minus `me`.
+    Page order, no duplicates."""
     out = []
     for c in cells or []:
         name, rel = " ".join(c[0].split()), c[1].strip().lower()
@@ -214,9 +211,9 @@ JS_PAGE_MESSAGE = r"""() => { const out = [];
 JS_REPORT_ROWS = r"""() => Array.from(document.querySelectorAll('a[id$=hlkScheduleName]')).map(a => {
   const tr = a.closest('tr'); return tr ? tr.innerText.replace(/\s+/g, ' ').trim() : ''; })"""
 
-# The reservation report, run for a date range (family members included when asked).
-# The report reloads in place (an ASP.NET UpdatePanel), so the page's own request
-# manager says when it's done; a full reload changes performance.timeOrigin instead.
+# Runs the report for [f, t] (m/d/Y); fam includes family members. Returns the
+# performance.timeOrigin before the run. The report reloads in place, so window.__wacDone
+# (set from the page's request manager) marks the end.
 JS_REPORT_RUN = r"""([f, t, fam]) => {
   const a = document.querySelector('#ctl00_pageContentHolder_ctrlFromDate_txtDate');
   const b = document.querySelector('#ctl00_pageContentHolder_ctrlToDate_txtDate');
@@ -243,8 +240,8 @@ DETAIL_URL = BASE + "/Members/Scheduler/CurrentScheduleDetail.aspx?ScheduleGuid=
 
 
 def parse_report(rows: list[dict]) -> list[dict]:
-    """Reservation report rows: [Schedule, Club, Date, Providers, Resources] plus the
-    detail link. Returns {guid, service, date (m/d/Y), start, end, court, machine}."""
+    """Report rows {href, cells} to reservations {guid, service, date (m/d/Y), start, end (minutes),
+    court (int or None), machine ('genie', 'regular' or None)}. One per guid, sorted by date, start."""
     out, seen = [], set()
     for r in rows or []:
         cells = r.get("cells") or []
@@ -264,9 +261,8 @@ def parse_report(rows: list[dict]) -> list[dict]:
 
 
 def detail_host(text: str) -> str:
-    """Who hosts a reservation: the first name in the participants table on its detail
-    page (the table under "Member  Series Sales Available ...  Member/Guest  Action").
-    Returns "" if the table isn't there."""
+    """Host name: first row under the detail page's "Member ... Member/Guest" header.
+    "" if the table is missing or the name starts with "*"."""
     lines = text.replace("\xa0", " ").split("\n")
     for i, line in enumerate(lines):
         if line.strip().startswith("Member") and "Member/Guest" in line:
@@ -299,8 +295,8 @@ def norm(name: str) -> str:
 
 
 def row_matches(row_text: str, name: str) -> bool:
-    """The participant row is this person: the row starts with their name and
-    the name isn't just the front of a longer one (Ed Kass vs Ed Kassel)."""
+    """True if the row text starts with name (case and spacing ignored) and the next character
+    is not alphanumeric: "Pat Lee" matches "Pat Lee Main" but not "Pat Leeds"."""
     t = " ".join((row_text or "").split()).lower()
     n = " ".join((name or "").split()).lower()
     if not t.startswith(n):
@@ -310,7 +306,7 @@ def row_matches(row_text: str, name: str) -> bool:
 
 
 def match_rows(rows: list[dict], host: str, partners: list[str]) -> dict:
-    """Find the host row and each partner row in the participants table."""
+    """{host: row with radio or None, partners: {name: row with checkbox or None}}."""
     host_row = next((r for r in rows if r.get("rd") and row_matches(r["t"], host)), None)
     found = {}
     for p in partners:
@@ -326,8 +322,8 @@ def rows_enabled(m: dict) -> bool:
 
 
 def has_date(text: str, mdy: str) -> bool:
-    """Does `text` contain the date (with or without leading zeros) standing on its own,
-    not as the tail of a longer date ('1/5/2027' is not in '11/5/2027')?"""
+    """True if text contains mdy (m/d/Y, leading zeros optional) not preceded by a digit or
+    slash and not followed by a digit ('1/5/2027' is not in '11/5/2027')."""
     return any(re.search(r"(?<![\d/])" + re.escape(f) + r"(?!\d)", text) for f in clubtime.date_forms(mdy))
 
 
@@ -343,7 +339,7 @@ def report_has(rows: list[str], slot: Slot) -> bool:
 
 
 def sweep_profiles(max_age_hours: float = 24.0) -> int:
-    """Delete throwaway browser profiles left by runs that were killed. Returns how many."""
+    """Delete dirs under home/profiles not modified for max_age_hours. Returns the count removed."""
     import shutil
     root = paths.home() / "profiles"
     if not root.exists():

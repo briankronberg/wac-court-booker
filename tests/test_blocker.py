@@ -1,6 +1,6 @@
-"""Blocker: a short guard slot right before the main part — booked a week ahead on the
-main's court, and cancelled in the same session as soon as the main's outcome is known.
-The old system's plan_blocker rule: earliest of main−60 / main−30 that is free."""
+"""Blocker: a short guard slot right before the main part, booked on the main's court
+and cancelled in the same session once the main part's outcome is known.
+plan_blocker rule: earliest free start among main-60 and main-30."""
 import asyncio
 from datetime import date, datetime, timedelta
 
@@ -40,20 +40,20 @@ def test_blocker_is_a_part_before_the_main():
     assert b.for_part("blocker").time == 840 and b.for_part("blocker").length == 60
     assert b.part("blocker").lead == clubtime.OPEN_LEAD
     assert [p.key for p in booking(blocker=True, then=30).parts] == ["blocker", "main", "next"]
-    # a split booking: the blocker guards the main part's start (4:30 PM), not the whole span
+    # split booking: the blocker guards the main part's start (4:30 PM), not the whole span
     s = booking(day="Tuesday", time="4:30 PM", length=90, blocker=True)
     assert [(p.key, p.time, p.length, p.prime) for p in s.parts] == \
         [("blocker", 930, 60, False), ("main", 990, 30, False), ("prime", 1020, 60, True)]
 
 
 def test_blocker_is_not_a_reservation():
-    # it is cancelled once the main part is known, so it must not count toward the 2-a-day cap
+    # not a reservation: cancelled once the main part is known, so not counted toward the 2-per-day limit
     assert booking(blocker=True).reservations == 1
     assert booking(blocker=True, then=60).reservations == 2
 
 
 def test_blocker_refused_for_a_prime_time_main():
-    # Friday 9:00–10:00 AM is entirely inside Prime Time: the main part books 24 h ahead
+    # Fri 9:00-10:00 AM is inside Prime Time (booked 24 h ahead): blocker refused
     errs = []
     b = config.parse_booking({"name": "b", "login": "me", "play": "singles", "partners": ["Pat Lee"],
                               "day": "Friday", "time": "9:00 AM", "length": 60, "courts": [5, "any"],
@@ -65,7 +65,7 @@ def test_blocker_refused_for_a_prime_time_main():
                               "time": "9:00 AM", "length": 60, "courts": [8, "any"], "blocker": True},
                              1, errs)
     assert b is None and any("blocker" in e for e in errs), errs
-    # a split booking is fine: its main part books a week ahead
+    # allowed when the main part is not Prime Time (booked a week ahead)
     assert booking(day="Tuesday", time="4:30 PM", length=60, blocker=True).blocker is True
 
 
@@ -95,7 +95,7 @@ def test_plan_has_a_task_for_the_blocker():
 
 
 def _avail(taken: dict, courts=(3, 4, 5)):
-    """A day grid: the club's hours open, minus the (start, length) windows in `taken`."""
+    """Day grid {court: 1440 booleans}: 05:00-22:00 open, minus taken[court] (start, length) windows."""
     out = {}
     for c in courts:
         sheet = [False] * 1440
@@ -114,8 +114,7 @@ def test_plan_blocker_earliest_free_before_play():
     main = 18 * 60  # play at 6:00 PM
     # the top court has the full hour free: the guard is the hour before play, there
     assert guard.plan_blocker(_avail({}), day, now, main, [5, 4, 3]) == (5, main - 60, 60)
-    # the top court has only half the hour free: the next court still has the full hour,
-    # and the earlier start wins (the old rule: earliest of main−60 / main−30 that is free)
+    # top court has only half the hour free: the next court's full hour is chosen
     assert guard.plan_blocker(_avail({5: [(main - 60, 30)]}), day, now, main, [5, 4, 3]) == (4, main - 60, 60)
 
 
@@ -123,7 +122,7 @@ def test_plan_blocker_falls_back_to_30_when_only_30_is_left():
     day = date(2026, 12, 18)
     now = clubtime.now_central()
     main = 18 * 60
-    # every court is taken at main−60; the top court frees at main−30
+    # every court is taken at main-60; the top court frees at main-30
     assert guard.plan_blocker(
         _avail({5: [(main - 60, 30)], 4: [(main - 60, 60)], 3: [(main - 60, 60)]}),
         day, now, main, [5, 4, 3]) == (5, main - 30, 30)
@@ -136,7 +135,7 @@ def test_plan_blocker_none_when_nothing_is_free():
     assert guard.plan_blocker(
         _avail({5: [(main - 60, 60)], 4: [(main - 60, 60)], 3: [(main - 30, 30)]}),
         day, now, main, [5, 4, 3]) is None
-    # play at 5:00 AM: an hour before is before the club opens — no guard
+    # play at 5:00 AM: the hour before is before opening (05:00), so no guard
     assert guard.plan_blocker(_avail({}), day, now, 5 * 60, [5, 4, 3]) is None
 
 
@@ -170,9 +169,9 @@ async def _no_backstop(*a, **k):
 
 
 def _run_setup(monkeypatch, W, backstop=False, **site_kw):
-    """A scheduled run at window W (a datetime): fake site, fake clock, toasts captured.
-    Real asyncio.sleep is redirected to the fake clock, so the staging wait is instant.
-    The guard backstop is patched out unless backstop=True (in real life it runs after the main)."""
+    """Patch a scheduled run at window W (datetime): fake site and clock, asyncio.sleep on the
+    fake clock, toasts captured. _guard_backstop is a no-op unless backstop=True.
+    Returns (site, toasts)."""
     from wacbooker import clock as clockmod
     Wf = W.timestamp()
     clock = FakeClock(Wf - 75 * 60)
@@ -241,7 +240,7 @@ def test_guard_run_without_a_free_slot(tmp_path, monkeypatch):
 
 
 def test_guard_run_skips_when_the_day_already_has_a_reservation(tmp_path, monkeypatch):
-    # guard + the booking itself would be 3 with the one already there: the club allows 2
+    # guard + booking would be 3 reservations with the one already held; the club allows 2 per day
     _guard_booking(monkeypatch, tmp_path)
     day = date(2026, 12, 18)
     W = clubtime.window_open(clubtime.slot_start(day, 17 * 60))
@@ -386,13 +385,13 @@ def test_group_guard_books_per_login_and_the_main_run_cancels_each(tmp_path, mon
 
 
 def test_book_now_skips_the_guard(tmp_path, monkeypatch):
-    # Ruling: Book Now books only the play itself. Once its window is open, every slot that
-    # starts earlier is open too, so a guard booked seconds before would protect nothing.
+    # Book Now books only the play: once its window is open, earlier slots are open too,
+    # so a guard would protect nothing.
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     now = clubtime.now_central()
     d = now.date()
-    # the first Friday whose 6:00 PM is more than an hour away: its window (169 h ahead) is
-    # open, and Friday 6:00 PM is outside Prime Time
+    # first Friday whose 18:00 is more than 1 h away: its window (169 h ahead) is open;
+    # Fri 18:00 is not Prime Time
     while d.weekday() != 4 or clubtime.slot_start(d, 18 * 60) <= now + timedelta(hours=1):
         d += timedelta(days=1)
     assert clubtime.window_open(clubtime.slot_start(d, 18 * 60)) <= now
@@ -509,8 +508,7 @@ def test_backstop_leaves_a_guard_the_booking_kept(tmp_path, monkeypatch):
 
 
 def test_guard_run_tries_the_sign_in_again(tmp_path, monkeypatch):
-    # 12/6 real-window test: one login's sign-in page came up without its form once, and
-    # the guard run gave up on that login while the booking runs retry. It must retry too.
+    # guard run retries a failed sign-in, as the booking runs do
     _guard_booking(monkeypatch, tmp_path)
     day = date(2026, 12, 18)
     W = clubtime.window_open(clubtime.slot_start(day, 17 * 60))

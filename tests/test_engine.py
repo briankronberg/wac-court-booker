@@ -80,7 +80,7 @@ def test_shorter_not_allowed_without_shorter_ok():
 
 
 def test_court_taken_at_gate_moves_to_next_choice():
-    # someone else gets court 5 at W + 43 s, just before our accepted press
+    # court 5 is taken at W + 43 s, before the accepted press
     res, site, *_ = run(site_kw={"taken_at": {(5, 90): 43.0}})
     assert res.booked
     assert res.slot.court == 4
@@ -168,7 +168,7 @@ def test_early_rejection_markers():
 
 
 def test_presses_only_switched_on_pages_with_a_late_fallback():
-    # the rows never switch on: no press is sent until W + 75 s, then one every 15 s
+    # rows never switch on: no press before W + 75 s, then one every 15 s
     res, site, *_ = run(site_kw={"gate_s": 1e9})
     assert res.status == "not_booked"
     assert site.forced and all(site.forced)
@@ -182,12 +182,10 @@ def test_fresh_pages_until_the_gate_then_one_press():
 
 
 def test_checks_between_fresh_loads_dont_hold_up_the_next_load():
-    # Checks made too soon after a fresh load each moved the once-a-second schedule on,
-    # so every reload cycle sat idle up to the next whole second (5 s cycles, not 4.5 s).
+    # Checks between fresh loads don't delay the next load.
     res, site, *_ = run(site_kw={"reload_s": 4.0, "gate_s": 30.0, "answer_s": 0.5})
     assert res.booked
-    # fresh loads go back to back (load + the half-second gap), so the first one after
-    # the gate gets the court
+    # fresh loads run back to back (each load plus the 0.5 s gap)
     gaps = [b - a for a, b in zip(site.loads, site.loads[1:])]
     assert max(gaps) <= 4.0 + 0.5 + 0.2
     assert site.press_times[-1] <= 30.0 + 2 * 4.7

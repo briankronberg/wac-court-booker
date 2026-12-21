@@ -3,14 +3,12 @@
   Removes WAC Court Booker from this PC (run via uninstall.cmd, or from Windows Settings > Apps).
 
 .DESCRIPTION
-  Removes: the app's scheduled tasks, its saved passwords in Windows Credential Manager,
-  its Start-menu and desktop shortcuts, its registry entries, and its folder (the app,
-  its own Python environment and browser, your bookings, logs and history). Puts the
-  wake-timer setting back the way it was before the app turned it on. Removes Python and
-  PowerShell 7 too, but only if WAC Court Booker's setup installed them (it notes that in
-  install.json); if they were already on this PC, they stay.
+  Removes: scheduled tasks, saved passwords (Credential Manager), Start-menu and desktop
+  shortcuts, registry entries, and the app folder (app, venv, browser, bookings, logs).
+  Restores the wake-timer setting recorded in install.json. Removes Python and PowerShell 7
+  only if setup installed them (install.json records it); otherwise they stay.
 
-  Written for Windows PowerShell 5.1, so it can remove PowerShell 7.
+  Runs in Windows PowerShell 5.1, so it can remove PowerShell 7.
 
 .PARAMETER Yes
   Don't ask first.
@@ -39,7 +37,7 @@ function Act($what, [scriptblock]$do) {
     catch { $script:problems++; Say "  couldn't remove $what ($($_.Exception.Message))" }
 }
 
-# What setup and the app changed (install.json; installs before 0.6.6 have none).
+# Records from install.json; empty if the file is missing or unreadable.
 $rec = @{}
 $recFile = Join-Path $app 'install.json'
 if (Test-Path $recFile) {
@@ -74,7 +72,7 @@ if (-not $Yes -and -not $DryRun) {
     if ($a -ne 'YES') { Say 'Nothing was removed.'; exit 1 }
 }
 
-# 1. Close the app (its page server stops when asked; anything else is stopped).
+# 1. Close the app: ask the page server to quit, then force-stop remaining processes.
 $venvDir = Join-Path $app 'venv'
 function Get-AppProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -103,7 +101,7 @@ if (-not $DryRun) {
     } catch { }
 }
 
-# 3. Saved passwords (club logins and the email account).
+# 3. Saved passwords (club logins, email account).
 foreach ($c in $creds) {
     Act "saved password '$c'" {
         if (-not [WacbUninstall.Cred]::CredDelete($c, 1, 0)) {
@@ -116,7 +114,7 @@ foreach ($c in $creds) {
 foreach ($l in $links) { Act "shortcut $l" { Remove-Item -LiteralPath $l -Force -ErrorAction Stop } }
 foreach ($k in $keys) { Act "registry $k" { Remove-Item -Path $k -Recurse -Force -ErrorAction Stop } }
 
-# 5. Wake timers back the way they were.
+# 5. Restore the recorded wake-timer (RTCWAKE) AC and DC values.
 if ($rec.ContainsKey('wake_timers_before')) {
     $w = $rec['wake_timers_before']
     Act "wake-timer setting (back to AC $($w.ac), DC $($w.dc))" {
@@ -126,7 +124,7 @@ if ($rec.ContainsKey('wake_timers_before')) {
     }
 }
 
-# 6. The app's folder (app, Python environment, browser, data, logs, its own PowerShell copy).
+# 6. App folder: app, venv, browser, data, logs, private PowerShell copy.
 if (Test-Path $app) {
     Act "folder $app" {
         Remove-Item -LiteralPath $app -Recurse -Force -ErrorAction SilentlyContinue
@@ -157,7 +155,7 @@ if ($py -eq 'winget') {
     Say "  Python: left as it is (it was on this PC before WAC Court Booker, or the install predates this record)."
 }
 if ($rec['py_launcher'] -eq 'yes') {
-    # 1. Windows Installer's own list (per-user and per-machine products this user can see).
+    # 1. Windows Installer product list (per-user and per-machine products visible to this user).
     $codes = @()
     try {
         $inst = New-Object -ComObject WindowsInstaller.Installer
@@ -167,7 +165,7 @@ if ($rec['py_launcher'] -eq 'yes') {
             if ($name -like 'Python Launcher*') { $codes += $code }
         }
     } catch { Say "  (Windows Installer list not readable: $($_.Exception.Message))" }
-    # 2. The uninstall entries, if Windows Installer didn't list it.
+    # 2. Uninstall registry entries, used only if step 1 found nothing.
     if (-not $codes.Count) {
         $codes = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty $_.PSPath } |
@@ -181,7 +179,7 @@ if ($rec['py_launcher'] -eq 'yes') {
             if ($p.ExitCode) { throw "the launcher's uninstaller said $($p.ExitCode)" }
         }
     }
-    # 3. Setup installed it; if its files are still there (no working uninstall entry), remove them.
+    # 3. Remove launcher files still present (no working uninstall entry).
     $launcherDir = Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher'
     if (Test-Path $launcherDir) {
         Act "folder $launcherDir" { Remove-Item -LiteralPath $launcherDir -Recurse -Force -ErrorAction Stop }

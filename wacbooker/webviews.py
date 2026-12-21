@@ -36,7 +36,8 @@ def courts_text(courts: list) -> str:
 
 
 def prime_note(b: Booking) -> dict | None:
-    """How Prime Time changes this booking, in plain words (singles and ball machines)."""
+    """How Prime Time changes this booking, in plain words (singles and ball machines).
+    None if prime_kind is 'none'."""
     kind = b.prime_kind
     if kind == "none":
         return None
@@ -45,7 +46,7 @@ def prime_note(b: Booking) -> dict | None:
         return {"kind": "all", "text": f"Prime Time: the club opens {what} only 24 hours "
                                        "ahead, so the app books it then, not a week ahead."}
     prime = b.find_part(PartKey.PRIME)
-    if prime is None:  # a second session next to a Prime Time session: the session itself books 24 hours ahead
+    if prime is None:  # no split: this session books 24 h ahead (a second session next to a Prime Time one)
         return {"kind": "all", "text": f"Prime Time: the club opens {what} only 24 hours "
                                        "ahead, so the app books it then, not a week ahead."}
     main = b.part(PartKey.MAIN)
@@ -59,6 +60,8 @@ def prime_note(b: Booking) -> dict | None:
 
 def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict | None = None,
                  next_task: dict | None = None, blocker_task: dict | None = None) -> dict:
+    """Page view of one booking. The *_task args are scheduler task dicts, or None if not
+    registered; `task` is the main task."""
     weekly = b.day is not None
     when = f"Every {clubtime.DAYS[b.day]}" if weekly else f"{b.date:%A}, {b.date:%B} {b.date.day}"
     v: dict[str, Any] = {
@@ -115,6 +118,7 @@ def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict 
 
 
 def parse_version(v: str) -> tuple[int, ...]:
+    """'v1.2.10' -> (1, 2, 10). Non-digits dropped from each part; no digits -> 0."""
     out = []
     for part in str(v).strip().lstrip("vV").split("."):
         digits = "".join(ch for ch in part if ch.isdigit())

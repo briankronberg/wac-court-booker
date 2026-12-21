@@ -1,4 +1,4 @@
-"""Naming bookers in the calendar: the fit check, the saved names, the page's endpoint (offline)."""
+"""Player names: fit check, saved names, calendar labels, /api/player."""
 import json
 
 import pytest
@@ -7,7 +7,7 @@ from wacbooker import views
 from wacbooker import people
 from wacbooker import paths, runner
 
-from test_web import call, srv  # noqa: F401  (fixture)
+from test_web import call, srv  # noqa: F401
 
 
 def test_name_fits():
@@ -26,7 +26,7 @@ def test_save_and_forget(tmp_path, monkeypatch):
     assert people.load_players() == {"123": "Alex Smithers"}
     with pytest.raises(ValueError, match="doesn't fit"):
         people.save_player(123, "Smi, A.", "Bea Smith")
-    assert people.load_players() == {"123": "Alex Smithers"}  # a bad name changes nothing
+    assert people.load_players() == {"123": "Alex Smithers"}  # rejected name: no change
     assert people.save_player(123, "Smi, A.", "") == "A. Smi…"
     assert people.load_players() == {}
 
@@ -38,7 +38,7 @@ def test_calendar_uses_saved_names():
     out = views.calendar_cells(avail, date(2026, 12, 4), datetime(2026, 12, 1, 9, 0), [], {"123": "Alex Smithers"})
     assert out["who"]["3"][480] == "A. Smithers" and out["hosts"]["3"][480] == [123, "Smi, A."]
     assert out["who"]["4"][480] == "A. Smi…" and out["hosts"]["4"][480] == [456, "Smi, A."]
-    assert out["who"]["5"][480] == "Not Shown" and 480 not in out["hosts"]["5"]  # nothing to name
+    assert out["who"]["5"][480] == "Not Shown" and 480 not in out["hosts"]["5"]  # no saved name, no host id
 
 
 def test_page_names_a_player(srv):  # noqa: F811

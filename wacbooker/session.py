@@ -1,12 +1,10 @@
-"""A club session: one login's browser page on the club site, from start to close.
+"""Club session: one login's browser page on the club site, from start to close.
 
     async with session.open(cfg, login, log) as site:
         ...
 
-`open` starts the browser (trying Microsoft Edge if the app's own Chromium won't
-start), hands over the page, and on the way out saves what the page learned about the
-login (its member name and family) and closes it. `start` is the seam: tests put a fake
-site there, the app a real ClubSite.
+`open` starts the browser, yields the page, and on exit saves what the page learned
+(member name, family) and closes it. Tests may replace `start` with a fake site.
 """
 from __future__ import annotations
 
@@ -23,11 +21,10 @@ Log = Callable[[str], None]
 
 
 class Page(Site, Protocol):
-    """Everything callers use on a club session's page: the booking engine's part
-    (engine.Site) plus reading the club's lists and cancelling. ClubSite is the real
-    one; tests put fakes with the methods they need behind `start`."""
+    """Methods used on a session page: engine.Site plus club lists and cancelling.
+    Implemented by ClubSite; fakes need only the methods a caller uses."""
     member_name: str                 # set by login()
-    family: list[str] | None         # set once a participants page was read
+    family: list[str] | None         # None until a participants page is read
 
     async def start(self) -> None: ...
     async def close(self) -> None: ...
@@ -43,12 +40,12 @@ class Page(Site, Protocol):
 
 
 class NotStarted(SiteError):
-    """The browser didn't start, so no page was opened and nothing was sent."""
+    """The browser didn't start: no page opened, nothing sent."""
 
 
 async def start(cfg: Config, login: Login, log: Log) -> Page:
-    """Start the configured browser for `login`; if the app's own Chromium won't start,
-    try Edge. Raises NotStarted."""
+    """Start the browser for `login`. If it fails and cfg.browser is "hidden", retry with
+    Edge. Raises NotStarted if no start succeeds."""
     site = _make(cfg, login, log)
     try:
         await site.start()
@@ -67,8 +64,9 @@ async def start(cfg: Config, login: Login, log: Log) -> Page:
 
 @asynccontextmanager
 async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[Page]:
-    """A started page for `login`, closed on the way out. Raises NotStarted before the
-    body runs if the browser won't start. Signing in is the body's (or the engine's) job."""
+    """Yield a started page for `login`. Raises NotStarted before the body runs if the
+    browser won't start. On exit: keep_family(login, site), then close. Signing in is the
+    body's (or the engine's) job."""
     from .people import keep_family
     site = await start(cfg, login, log)
     try:
@@ -80,8 +78,8 @@ async def open(cfg: Config, login: Login, log: Log) -> AsyncIterator[Page]:
 
 async def signed_in(cfg: Config, login: Login, log: Log, say: Callable[[str], None],
                     fn: Callable[[Page], Awaitable[Any]], failed: str, default: Any = None) -> Any:
-    """Open a page for `login`, sign in once and return `fn(site)`. If the browser
-    won't start, or signing in or `fn` fails, say so (`failed: why`) and return `default`."""
+    """Return fn(site) on a page signed in for `login`. On failure, say a message via `say`
+    and return `default`: `failed: why` for sign-in or fn errors, a notice if the browser won't start."""
     try:
         async with open(cfg, login, log) as site:
             try:
@@ -96,8 +94,8 @@ async def signed_in(cfg: Config, login: Login, log: Log, say: Callable[[str], No
 
 
 async def sign_in(site, log: Log, tries: int = 3) -> str:
-    """Sign in the way the booking engine does. If a page comes up wrong, try again
-    5 s and then 10 s later. A wrong password isn't tried again."""
+    """Return site.login(). On a SiteError other than kind "login", log and retry, sleeping
+    5*n s after try n, up to `tries` tries. Login errors raise at once."""
     for n in range(1, tries + 1):
         try:
             return await site.login()

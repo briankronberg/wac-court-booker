@@ -1,16 +1,13 @@
-"""Windows Task Scheduler: one task per booking under \\WAC Court Booker\\.
+"""Windows Task Scheduler tasks, one per booking part, in the \\WAC Court Booker\\ folder.
 
-Each task starts 15 minutes before its booking window W, wakes the PC, starts late
-if the PC was off, and never runs two copies at once. Weekly bookings use a weekly
-trigger at PC-local time, plus a one-time trigger for each week (two years ahead)
-where daylight saving puts W earlier on the clock than usual; one-offs a single
-trigger. All PowerShell work runs in pwsh (PowerShell 7).
+Each task starts 15 minutes before window W, wakes the PC, starts late if the PC was
+off, and runs at most one copy at a time. Weekly bookings: a weekly trigger at PC-local
+time, plus a one-time trigger per daylight-saving week (see weekly_times), for the next
+DST_WEEKS weeks. One-offs: a single trigger. Scripts run in pwsh (PowerShell 7).
 
-Signed-out runs use logon type "Password": Windows stores the Windows
-password with the task so the run can reach Credential Manager. Every
-re-registration needs that password again; the menu asks once per session.
-If the PC refuses (common on work PCs), tasks fall back to "signed in, screen
-can be locked" and the reason is reported.
+Signed-out runs use logon type "Password", which stores the Windows password with the
+task (needed on every registration). If Windows refuses, tasks use "InteractiveToken"
+(run only while signed in) and the reason is reported.
 """
 from __future__ import annotations
 
@@ -30,7 +27,7 @@ from xml.sax.saxutils import escape
 from . import APP_NAME, clubtime, paths
 from .config import Booking, Config, PartKey
 
-# WACB_TASK_FOLDER lets tests use their own folder (e.g. \WAC Court Booker\Test\).
+# Overrides FOLDER when WACB_TASK_FOLDER is set.
 FOLDER = os.environ.get("WACB_TASK_FOLDER") or f"\\{APP_NAME}\\"
 TEST_FOLDER = f"\\{APP_NAME}\\Test\\"
 PREFIX = "Booking - "
@@ -44,7 +41,7 @@ def pwsh() -> str:
     default = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "PowerShell" / "7" / "pwsh.exe"
     if default.exists():
         return str(default)
-    # setup.cmd puts a private copy here on PCs without winget.
+    # Private install location.
     private = Path(os.environ.get("LOCALAPPDATA", "")) / APP_NAME / "pwsh" / "pwsh.exe"
     if private.exists():
         return str(private)
@@ -62,7 +59,7 @@ def task_name(booking_name: str, part: PartKey | str = PartKey.MAIN) -> str:
 
 
 def python_for_tasks() -> str:
-    """pythonw.exe next to the running interpreter, so no console window pops up."""
+    """pythonw.exe beside sys.executable if it exists, else sys.executable."""
     exe = Path(sys.executable)
     w = exe.with_name("pythonw.exe")
     return str(w if w.exists() else exe)
@@ -94,9 +91,10 @@ class Plan:
 def build_xml(b: Booking, run_at: datetime, logon: str, now: datetime | None = None,
               command: str | None = None, arguments: str | None = None,
               extra: list[datetime] | None = None) -> str:
-    """Task XML. `logon` is 'InteractiveToken' or 'Password'. __USER__ is filled
-    in by PowerShell with the current Windows account. `extra`: one-time triggers on
-    top of a weekly one (the daylight-saving weeks)."""
+    """Task XML with first trigger at run_at. logon: 'InteractiveToken' or 'Password'.
+    __USER__ is replaced by PowerShell with the current account. extra: one-time triggers
+    added to the weekly trigger (weekly bookings only). One-off: a run_at in the past
+    becomes now + 1 min."""
     now = now or datetime.now().astimezone()
     start = _local(run_at)
     if b.day is not None:
@@ -145,7 +143,7 @@ def plan(cfg: Config, logon: str, now: datetime | None = None) -> list[Plan]:
     now_c = (now or clubtime.now_central()).astimezone(clubtime.CENTRAL)
     out = []
     for b in cfg.bookings:
-        for p in b.parts:  # a singles booking split at Prime Time has two runs
+        for p in b.parts:  # one run per part (a booking can have two)
             nxt = b.next_runs(now_c - clubtime.LATE_OK, 1, p.key)
             if not nxt:
                 continue
@@ -157,21 +155,19 @@ def plan(cfg: Config, logon: str, now: datetime | None = None) -> list[Plan]:
     return out
 
 
-DST_WEEKS = 106  # two years of weekly runs: the extra daylight-saving triggers reach this far
+DST_WEEKS = 106  # weeks ahead scanned for daylight-saving shifts (about 2 years)
 
 
 def weekly_times(runs: list[clubtime.Occurrence]) -> tuple[datetime, list[datetime]]:
-    """(first run of the weekly trigger, extra one-time runs). The weekly trigger is at
-    the usual PC clock time; a week whose run comes earlier on the clock (W moved by
-    daylight saving) gets a trigger of its own. A week whose run comes later needs none:
-    the weekly trigger starts it early and it waits."""
+    """(weekly trigger start, one-time extra runs). The weekly trigger uses the most common
+    PC clock time. A run earlier on the clock than that gets its own one-time trigger; a
+    later run gets none (the weekly trigger fires early and it waits)."""
     local = [_local(o.run_at) for o in runs]
     clock = Counter(t.hour * 60 + t.minute for t in local).most_common(1)[0][0]
 
     def off(t: datetime) -> int:  # minutes this run is past the usual clock time, within +-12 h
         return (t.hour * 60 + t.minute - clock + 720) % 1440 - 720
-    # the weekly trigger's first firing: the first run moved to the usual clock time
-    # (wall-clock arithmetic on purpose: the trigger is a wall-clock time)
+    # first weekly firing: runs[0] shifted to the usual clock time (wall-clock arithmetic)
     first = (local[0].replace(tzinfo=None, second=0, microsecond=0)
              - timedelta(minutes=off(local[0]))).astimezone()
     return first, [t for t in local if off(t) < 0]
@@ -277,11 +273,10 @@ def _launch_xml(out: Path) -> str:
 
 
 def launch_check(password: str, out: Path | None = None, wait: int = 60) -> tuple[bool, str]:
-    """Start a throwaway signed-out task that runs `selftest`, and confirm it really ran
-    and could read the saved club passwords. Registering a "Password" task succeeds even
-    on PCs where Windows then refuses to start it (Credential Guard with a Microsoft
-    account, or no "log on as a batch job" right): the task just stays at 0x41303, "has
-    not yet run". Returns (ok, reason)."""
+    """Run a throwaway signed-out task (`selftest --out`) and confirm it started and read the
+    saved club passwords. A "Password" task can register yet never start (last result
+    0x41303, "has not yet run"), so registration alone isn't proof. Returns (ok, reason).
+    `wait`: seconds to wait for the report file."""
     out = Path(out or launch_out())
     try:
         out.unlink(missing_ok=True)
@@ -318,8 +313,9 @@ def launch_check(password: str, out: Path | None = None, wait: int = 60) -> tupl
 
 def sync(cfg: Config, windows_password: str | None = None, folder: str = FOLDER,
          now: datetime | None = None) -> SyncResult:
-    """Make the tasks in `folder` match the config exactly. Signed-out ("Password") tasks
-    are kept only once a real test task has started that way (see launch_check)."""
+    """Make `folder` hold exactly the config's tasks (others are pruned). Password tasks
+    are kept only if launch_check passes; otherwise all tasks are re-registered as
+    InteractiveToken with a note."""
     signed_out = cfg.run_signed_out and bool(windows_password)
     logon = "Password" if signed_out else "InteractiveToken"
     plans = plan(cfg, logon, now)
@@ -331,9 +327,7 @@ def sync(cfg: Config, windows_password: str | None = None, folder: str = FOLDER,
         if not launched:
             errors = [f"launch check: {why}"]
     if signed_out and errors:
-        # Typical on work PCs: storing passwords for tasks is blocked by policy, the
-        # password was wrong, or Windows saves the task but won't start it.
-        # Fall back to "signed in, screen can be locked".
+        # Any error: fall back to InteractiveToken.
         note = ("Windows won't run these tasks while you're signed out "
                 f"({errors[0].split(': ', 1)[-1][:200]}). They'll run while you're signed in "
                 "(the screen can be locked), so leave the PC on and signed in.")
@@ -348,9 +342,8 @@ def sync(cfg: Config, windows_password: str | None = None, folder: str = FOLDER,
 
 
 def refresh(cfg: Config, have_config: bool, folder: str = FOLDER) -> tuple[bool, str]:
-    """Rebuild the tasks after an install, so new start times and the daylight-saving
-    triggers take effect without a settings save. Tasks that run signed out need the
-    Windows password to re-save, so those are left alone. (ok, message)"""
+    """Re-register the tasks from the config. Password tasks are left alone (re-saving them
+    needs the Windows password). Returns (ok, message)."""
     if not have_config:
         return True, "No bookings yet; no tasks to refresh."
     if not cfg.ok:
@@ -416,13 +409,13 @@ def wake_timers_on() -> bool | None:
 
 @functools.lru_cache(maxsize=1)
 def credential_guard_running() -> bool | None:
-    """Is Windows Credential Guard running? With it, Windows saves tasks that run while signed
-    out but never starts them. None if Windows wouldn't say. Asked once per app session."""
+    """True if Credential Guard is running (signed-out tasks then don't start), False if not,
+    None if unknown. Cached for the process."""
     script = ("$g = Get-CimInstance -Namespace root\\Microsoft\\Windows\\DeviceGuard -ClassName Win32_DeviceGuard "
               "-ErrorAction Stop; [bool]($g.SecurityServicesRunning -contains 1)")
     try:
         r = run_ps(script, timeout=30)
-    except Exception:  # noqa: BLE001 -- no PowerShell, a timeout: unknown
+    except Exception:  # noqa: BLE001
         return None
     out = (r.stdout or "").strip().splitlines()
     if r.returncode != 0 or not out:

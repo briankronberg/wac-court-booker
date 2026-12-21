@@ -5,7 +5,7 @@ This project is for WAC Lake Country people that would like a better way to auto
    - You can only book 2 courts on the same day.
    - You must include someone from your family or buddy list in a booking and they are also limited to just 2 court bookings a day.
 
-Windows only for now as I do not have a Mac to test the builds on. [DESIGN.md](DESIGN.md) explains the decisions I made while building the process with AI.  AI is not required to use this project, it only uses PowerShell and Python which are free and installed for you during setup.
+Windows only for now as I do not have a Mac to test the builds on. AI is not required to use this project, it only uses PowerShell and Python which are free and installed for you during setup.
 
 ## Install
 
@@ -17,6 +17,21 @@ Windows only for now as I do not have a Mac to test the builds on. [DESIGN.md](D
    - book your first court.
 
 Run setup.cmd again any time to update the app. Your bookings and logins are kept.
+
+### What setup installs
+
+Only what's missing:
+
+| Component | How |
+|---|---|
+| PowerShell 7 | with winget; without winget, a private copy in the app's folder |
+| Python 3.11 or newer | Python 3.13 with winget; without winget, Python 3.14 from python.org (checksum and signature checked) |
+| The app | its own Python environment in `%LOCALAPPDATA%\WAC Court Booker\venv` |
+| Browser | its own Chromium (headless) in `%LOCALAPPDATA%\WAC Court Booker\browsers` |
+| Shortcuts | Start menu and desktop |
+| Uninstall entry | Windows **Settings → Apps** |
+
+The welcome steps can also turn on wake timers for the current power plan, so a sleeping PC wakes for a booking.
 
 ## Uninstall
 
@@ -35,7 +50,7 @@ Open **WAC Court Booker** from the Start menu or your desktop. It opens in its o
 
 - **My bookings:** each booking in plain words ("Every Tuesday, 6:00 to 7:30 PM, singles with Pat"), the next dates it books, when the app books them and when the PC must be on. Press **Book a court** to add one. Each booking has **Change**, **Skip a week**, **Pause** and **Remove**.
 - **My reservations:** what's actually booked on the club site, read live: the next 30 days unless you pick other dates (next 7 or 90 days, this month, the past 30 days, or any range). Tick **Include family members** to see theirs too, marked "Family". Each reservation has **Cancel**: the app asks first, warns when it's less than 24 hours away (the club charges a late-cancel fee then), cancels it on the club site and tells you when it's done.
-- **What happened:** every booking run, newest first.
+- **What happened:** every booking run, newest first, each naming the login and partners it was for.
 - **Settings:** your club login (test it, re-read your buddy list or family), wake timers, running while signed out, the clock check, a real test booking you can cancel straight after, an email after each booking, which browser the app uses, and a button that puts the shortcut on your desktop (or makes it again).
 
 Every change is saved and the scheduled tasks are rebuilt straight away. You can close the window any time: bookings run on their own.
@@ -125,7 +140,7 @@ Passwords live only in Windows Credential Manager, under "WAC Court Booker".
 
 ## Commands
 
-The Start-menu entry opens the app's window. `wac-booker menu` is the older text menu, for anyone who prefers a console. The same program has commands for checking things (`wac-booker --help`):
+The Start-menu entry opens the app's window. `wac-booker menu` is a text menu, for anyone who prefers a console. The same program has commands for checking things (`wac-booker --help`):
 
 ```powershell
 & "$env:LOCALAPPDATA\WAC Court Booker\venv\Scripts\wac-booker.exe" check

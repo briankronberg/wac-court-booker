@@ -1,8 +1,5 @@
-"""Where the app keeps its files.
-
-Everything lives in one folder, by default ``%LOCALAPPDATA%\\WAC Court Booker``
-(set WACB_HOME to use another folder, e.g. for tests). Setup creates it from a
-normal process so Task Scheduler sees the same files as the person does.
+"""App file locations. Everything lives in one folder: ``%LOCALAPPDATA%\\WAC Court Booker``,
+or WACB_HOME if set. ensure() creates the folder tree.
 """
 from __future__ import annotations
 
@@ -42,19 +39,18 @@ def buddies_file() -> Path:
 
 
 def players_file() -> Path:
-    """Full names you've given to bookers in the calendar, by their club id."""
+    """Full names of bookers in the calendar, keyed by club id."""
     return home() / "players.json"
 
 
 def browsers_dir() -> Path:
-    """Playwright's own Chromium, downloaded by setup."""
+    """Playwright Chromium folder, filled by setup."""
     return home() / "browsers"
 
 
 def profile_dir(browser: str, tag: str = "") -> Path:
-    """Separate Edge/Chrome profile: never the person's everyday one. Each browser
-    session gets its own folder (`tag`), so two bookings running at the same time,
-    or two logins booking together, never fight over one profile."""
+    """Browser profile folder. Without `tag`: one per browser. With `tag`: a folder per tag,
+    with characters other than A-Z, a-z, 0-9, _ and - replaced by _."""
     if not tag:
         return home() / f"profile-{browser}"
     import re as _re
@@ -76,7 +72,7 @@ def ensure() -> Path:
 
 
 def install_file() -> Path:
-    """What setup and the app changed on this PC (for the uninstall)."""
+    """install.json: facts setup and the app changed on this PC, read by uninstall."""
     return home() / "install.json"
 
 
@@ -89,7 +85,7 @@ def read_install_record() -> dict:
 
 
 def note_install(key: str, value, only_if_missing: bool = False) -> None:
-    """Record one fact in install.json (keeping the others)."""
+    """Set key to value in install.json, keeping other keys. only_if_missing: skip if key exists."""
     rec = read_install_record()
     if only_if_missing and key in rec:
         return

@@ -1,4 +1,4 @@
-"""ClubSite's booking steps: staging a slot and committing it."""
+"""Booking steps: stage a slot on the participants page, commit it, read the outcome."""
 from __future__ import annotations
 
 import asyncio
@@ -13,13 +13,14 @@ from .sitedata import (court_label, family_from, free_for, JS_DIALOG, JS_FAMILY_
 
 
 class BookingMixin:
-    """Stage a slot, press Continue to Cart and read the outcome. Mixed into ClubSite."""
+    """Staging and committing bookings. Mixed into ClubSite."""
 
     def _slot_selector(self, slot: Slot) -> str:
         return (f'a[key=B_ADD_TO_CART][st="{slot.start}"][et="{slot.end}"]'
                 f'[r="{slot.resource}"][d="{slot.date}"]')
 
     async def slot_still_open(self, slot: Slot) -> bool | None:
+        """True if the slot is still offered, False if not, None if the grid is empty and unexplained."""
         if slot.provider:
             avail = await self.day_availability(slot.date, machines=True)
             key = PROVIDER_TO_MACHINE[slot.provider]
@@ -30,15 +31,14 @@ class BookingMixin:
             return True
         if shown or await self.js(JS_GRID_MESSAGE):
             return False
-        return None  # empty grid: can't tell
+        return None  # empty grid: unknown
 
     # ---------------------------------------------------------------- staging
     async def stage(self, slot: Slot) -> None:
-        """Grid -> slot -> Booking Details -> participants page with the
-        booking loaded. Raises SiteError('taken') if the slot isn't offered."""
+        """Open the slot's participants page with the booking loaded. Raises SiteError
+        with kind 'taken' if the slot isn't offered."""
         if self.staged == slot and self.family_url:
-            # Same slot again: its participants page usually still works, which
-            # avoids adding the slot to the cart a second time.
+            # Same slot: reuse its participants page, so the cart is not added to again.
             try:
                 await self.goto(self.family_url, timeout=60)
                 if await self._family_loaded(slot, 30):
@@ -71,7 +71,7 @@ class BookingMixin:
         while time.time() < end:
             try:
                 res = await self.js(JS_DIALOG, label)
-            except SiteError as e:  # a slow moment or a page change in flight; look again
+            except SiteError as e:  # treat as still waiting
                 res = f"waiting ({e})"
             if not str(res).startswith("waiting"):
                 break
@@ -89,12 +89,12 @@ class BookingMixin:
         self.staged = slot
         self.last_fresh = time.time()
         self.log(f"staged {slot.describe()}")
-        if self.family is None:  # once per session: a re-stage near W must stay fast
+        if self.family is None:  # read once per session
             await self.note_family()
 
     async def note_family(self, wait: float = 5) -> None:
-        """Remember the family members the participants page lists (the only page
-        on the club site that shows them). Never fails the caller."""
+        """Set self.family from the participants table, waiting up to `wait` s. Never raises;
+        logs what it found."""
         try:
             cells = await self.wait_for(JS_PARTICIPANTS, wait, 0.5)
             if cells:
@@ -130,7 +130,8 @@ class BookingMixin:
         self.last_fresh = time.time()
 
     async def back_out(self) -> None:
-        """Leave the participants page with Back, which drops the cart item."""
+        """Click Back on the participants page (drops the cart item) and clear `staged`.
+        Raises SiteError if there is no Back button or the page is still open after 90 s."""
         r = await self.js("() => { const b = document.querySelector('#ctl00_pageContentHolder_btnBack');"
                           " if (!b) return 'none'; b.click(); return 'ok'; }")
         if r != "ok":
@@ -144,7 +145,7 @@ class BookingMixin:
         raise SiteError("still on the participants page after Back")
 
     async def release(self) -> None:
-        """Best effort: drop a staged, unbooked cart item."""
+        """Best effort: leave the participants page if still on it. Never raises SiteError."""
         try:
             if "AddFamilyMembers" in await self.url():
                 await self.back_out()
@@ -159,15 +160,12 @@ class BookingMixin:
             return []
 
     async def attempt(self, partners: list[str], force: bool = False) -> Attempt:
-        """One press of Continue to Cart from the staged page, then wait for
-        the server's answer without leaving the page.
+        """One Continue to Cart press from the staged page, then the server's answer
+        (wait_outcome). Returns an Attempt.
 
-        Before the club opens the time, the participants page shows its rows switched
-        off, and only a fresh load of the page shows them switched on. In the author's
-        real windows every accepted booking was a press straight after such a fresh load;
-        presses on a switched-off page were all turned away (and one got no answer at
-        all). So while the rows are off this reloads the page back to back and only
-        presses once they're on. `force` presses anyway (a late fallback)."""
+        Rows are off until the club opens the time; presses on off rows are turned away.
+        While off, reloads the page (at least fresh_gap s apart) and presses once on.
+        `force` presses without waiting for the rows."""
         try:
             loading = await self.js("document.readyState !== 'complete'", timeout=5)
         except SiteError:
@@ -179,9 +177,8 @@ class BookingMixin:
         reloaded = False
         if not rows_enabled(m) and on_family and time.time() - self.last_fresh >= self.fresh_gap:
             reloaded = True
-            # Before the window the participants page is an offline render; only a
-            # fresh load re-checks eligibility. Partner rows arrive a little after
-            # the page itself, so watch it for a few seconds.
+            # Only a fresh load re-checks eligibility. Partner rows may arrive up to
+            # row_watch s after the page.
             try:
                 await self.goto(self.family_url, timeout=60)
                 await self._family_loaded(self.staged, 60)
@@ -195,7 +192,7 @@ class BookingMixin:
                 self.log(f"fresh load failed: {e}")
             self.last_fresh = time.time()
         if not rows_enabled(m) and not force:
-            if not reloaded:  # too soon after the last fresh load: nothing was checked
+            if not reloaded:  # fresh_gap not elapsed: rows not re-checked
                 return Attempt(NOT_READY, WAITING)
             return Attempt(NOT_READY, "the club hasn't opened this time yet (fresh page)")
         req_at = time.time()
@@ -218,7 +215,9 @@ class BookingMixin:
         return Attempt(outcome, detail if outcome != CONFIRMED else f"{detail} ({how})")
 
     async def wait_outcome(self, req_at: float, no_post_s: float = 4.0) -> tuple[str, str]:
-        """CONFIRMED / REJECTED / OFFPAGE / NO_POST / UNKNOWN. Never navigates."""
+        """Wait up to confirm_wait s after req_at. Returns (outcome, detail): CONFIRMED (guid),
+        REJECTED (page message), OFFPAGE (location), NO_POST (no POST within no_post_s), UNKNOWN.
+        Never navigates."""
         end = req_at + self.confirm_wait
         req_ms = req_at * 1000.0
         while time.time() < end:

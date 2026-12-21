@@ -3,11 +3,10 @@
     out = await partrun.book(cfg, pb, occ, clock, log, first_courts, guards)
     title, body = partrun.summary(pb, out)
 
-`book` opens one club session per login, picks courts so coordinated logins end up on
+`book` opens one club session per login, picks courts so coordinated logins land on
 different courts side by side, settles each login's guard slot after its outcome, and
-returns {login: RunResult}. `run` is the scheduled version: it waits until 15 minutes
-before the window, then books. Scheduled runs and Book Now differ only in when the
-window is (Book Now's is now) and in how they report.
+returns {login: RunResult}. `run` waits until 15 minutes before the window, then calls
+`book`. Book Now calls `book` with the window already open.
 """
 from __future__ import annotations
 
@@ -22,14 +21,14 @@ Log = Callable[[str], None]
 
 
 def run_clock() -> tuple[RealClock, str]:
-    """The scheduled runs' clock, corrected to internet time, and a line saying by how much."""
+    """Clock corrected to internet time, and a log line giving the correction in seconds."""
     offset, src = clock_mod.measure()
     offset = offset or 0.0
     return RealClock(offset, measure=clock_mod.server_offset), f"PC clock correction {offset:+.2f}s ({src})"
 
 
 async def staged(occ: clubtime.Occurrence, log: Log, what: str) -> RealClock:
-    """The run's clock, after waiting until 15 minutes before `occ`'s window. `what`
+    """Sleep until 15 minutes before `occ`'s window, then return the clock. `what`
     starts the first log line ("target …", "guard slot for …")."""
     rc, correction = run_clock()
     log(f"{what}; {correction}")
@@ -46,9 +45,8 @@ Courts = dict[str, int]
 async def run(cfg: Config, b: Booking, occ: clubtime.Occurrence, log: Log,
               first_courts: Courts | Callable[[], Courts] | None = None,
               guards: dict | Callable[[], dict] | None = None) -> dict[str, RunResult]:
-    """A scheduled part: wait, then book. `first_courts` and `guards` may be functions:
-    they're looked up after the wait, since the first part or the guard run may only
-    just have finished."""
+    """Scheduled part: wait, then book. `first_courts` and `guards` may be callables,
+    evaluated after the wait."""
     rc = await staged(occ, log, f"target {clubtime.fmt_when(occ.start)}, "
                                 f"window {occ.window:%m/%d %H:%M:%S} Central")
     if callable(first_courts):
@@ -63,14 +61,14 @@ async def run(cfg: Config, b: Booking, occ: clubtime.Occurrence, log: Log,
 
 async def book(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log: Log,
                first_courts: dict | None = None, guards: dict | None = None) -> dict[str, RunResult]:
-    """Every login of `b` books `occ` at the same time, sharing `clock`. A login's court
-    from an earlier part (or its guard slot's) goes first for it. Returns {login: RunResult}."""
+    """All logins of `b` book `occ` together on `clock`. A login's court from an earlier
+    part or guard slot is tried first. Returns {login: RunResult}."""
     from .group import Group
     from .guard import settle_guard
     together = len(b.members) > 1
     group = Group(len(b.members)) if together else None
     first_courts = first_courts or {}
-    if group:  # courts the logins already hold aren't for the others
+    if group:  # pre-set each login's wanted court
         for i, m in enumerate(b.members):
             if first_courts.get(m.login) is not None:
                 group.want[i] = first_courts[m.login]
@@ -78,7 +76,7 @@ async def book(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log: Lo
     async def one(i: int) -> RunResult:
         member = b.members[i]
         who = member.login
-        mlog = (lambda m: log(f"{who}: {m}")) if together else log  # logins run side by side in one log
+        mlog = (lambda m: log(f"{who}: {m}")) if together else log  # group: one shared log, prefixed by login
         first, guard = first_courts.get(who), (guards or {}).get(who)
         if first is not None and guard is None:
             mlog(f"the first part got court {first}, so it goes first")
@@ -90,7 +88,7 @@ async def book(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log: Lo
                 try:
                     try:
                         res = await eng.run()
-                    except Exception as e:  # noqa: BLE001 -- a crash must still settle the guard (kept)
+                    except Exception as e:  # noqa: BLE001 -- still settles the guard
                         mlog(f"unexpected error: {type(e).__name__}: {e}")
                         res = RunResult("unsure", f"Not sure: the booking stopped with an unexpected error "
                                                   f"({type(e).__name__}). Check your reservations on the club site.")
@@ -109,8 +107,8 @@ async def book(cfg: Config, b: Booking, occ: clubtime.Occurrence, clock, log: Lo
 
 
 def prime_skip(pb: Booking, first_courts: dict[str, int] | None) -> str | None:
-    """Get the Prime Time part ready: it only makes sense next to a booked first part,
-    whose courts go first, then any court. Returns why it's skipped, or None."""
+    """Prep the Prime Time part: needs a booked first part, whose courts go first. Appends
+    'any' to its courts if absent. Returns the skip reason, or None if ready."""
     if not first_courts:
         return (f"Didn't book the Prime Time part ({clubtime.fmt_span(pb.time, pb.length)}): "
                 "the first part wasn't booked.")
@@ -120,8 +118,8 @@ def prime_skip(pb: Booking, first_courts: dict[str, int] | None) -> str | None:
 
 
 def summary(b: Booking, out: dict[str, RunResult], part: PartKey | str = PartKey.MAIN) -> tuple[str, str]:
-    """One notification for a part: its title (with the part's label) and text. A single
-    login's text is its result; a group's says each login's court, or why not."""
+    """Title and text for one part's notification. One login: its result message. Group:
+    each login's court, or its message."""
     rs = [out[m.login] for m in b.members]
     title = ("Booked" if all(r.booked for r in rs) else
              "Check your bookings" if any(r.status == "unsure" for r in rs) else "Not booked")

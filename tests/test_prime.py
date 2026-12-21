@@ -1,4 +1,4 @@
-"""Prime Time: singles in those hours open 24 hours ahead; a booking that straddles it books in two parts."""
+"""Prime Time: singles in those hours open 24 h ahead; a booking straddling it runs as two parts."""
 from datetime import date, timedelta
 
 from conftest import part_run
@@ -23,7 +23,7 @@ def test_split_prime_pieces():
     assert clubtime.split_prime(1, 10 * 60, 90) == [P(600, 30, True), P(630, 60, False)]
     assert clubtime.split_prime(0, 16 * 60 + 30, 90) == [P(990, 30, False), P(1020, 60, True)]
     assert clubtime.split_prime(5, 9 * 60, 90) == [P(540, 90, False)]        # Saturday: no Prime Time
-    assert clubtime.split_prime(4, 17 * 60, 90) == [P(1020, 90, False)]      # Friday evening isn't Prime Time
+    assert clubtime.split_prime(4, 17 * 60, 90) == [P(1020, 90, False)]      # Friday 5:00 PM: not Prime Time
     assert clubtime.split_prime(3, 18 * 60, 90) == [P(1080, 90, True)]
 
 
@@ -42,8 +42,8 @@ def test_windows_follow_the_part():
     b = booking()
     after = clubtime.slot_start(date(2026, 12, 1), 0)
     main = b.next_runs(after, 1)[0]
-    # The Prime Time part's window is only a day ahead, so its next run can be an
-    # earlier play date (the run then skips it: no first part was booked that day).
+    # Prime part's window is 24 h ahead, so its next run may fall on an earlier play
+    # date; that run is skipped when no main part was booked that day.
     prime = next(o for o in b.next_runs(after, 3, "prime") if o.day == main.day)
     assert main.start - main.window == timedelta(hours=169)
     assert prime.start - prime.window == timedelta(hours=24)
@@ -79,7 +79,7 @@ def test_one_off_prime_singles_can_be_tomorrow(tmp_path, monkeypatch):
 
 
 def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
-    """Monday 8:00-9:30: 8-9 runs 169 h ahead, 9-9:30 runs 24 h ahead on the court the first part got."""
+    """Monday 8:00-9:30 split: 8:00 part opens 169 h ahead; 9:00 part opens 24 h ahead, on the first part's court."""
     from wacbooker import creds, notify
     from wacbooker.engine import RunResult, Slot
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
@@ -91,7 +91,7 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(notify, "toast", lambda t, m: toasts.append((t, m)))
 
     async def fake_run(cfg_, pb, occ, log, first_courts=None):
-        court = (first_courts or {}).get("me", pb.courts[0])  # the engine tries the first part's court first
+        court = (first_courts or {}).get("me", pb.courts[0])  # first_courts court is tried first
         ran.append((pb.time, pb.length, list(pb.courts), occ.day, first_courts))
         return RunResult("booked", f"Booked: Ct {court}", slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time,
                                                                     pb.length, court))
@@ -100,7 +100,7 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
     main_w = clubtime.window_open(clubtime.slot_start(day, 8 * 60))
     prime_w = clubtime.window_open(clubtime.slot_start(day, 9 * 60), clubtime.PRIME_LEAD)
 
-    # The Prime Time part alone (no first part booked that day) is skipped, quietly.
+    # Prime part without a booked main part: skipped, no toast.
     monkeypatch.setattr(clubtime, "now_central", lambda: prime_w - timedelta(days=7, minutes=75))
     assert runner.run_booking("b", "prime") == 0 and not ran and not toasts
 
@@ -113,7 +113,7 @@ def test_split_booking_runs_both_parts(tmp_path, monkeypatch):
     b.courts = [5, 4, "any"]
     monkeypatch.setattr(clubtime, "now_central", lambda: prime_w - timedelta(minutes=75))
     assert runner.run_booking("b", "prime") == 0
-    assert ran[-1] == (540, 30, [5, 4, "any"], day, {"me": 4})   # the first part's court goes first
+    assert ran[-1] == (540, 30, [5, 4, "any"], day, {"me": 4})   # first part's court is tried first
     assert toasts[-1][1].startswith("Booked: Ct 4")
     assert toasts[-1][0] == "Booked (Prime Time part)"
 

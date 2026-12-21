@@ -1,8 +1,7 @@
-"""A settings change: check the edited bookings.yaml, save it and re-save the scheduled tasks.
+"""Apply a settings change: validate bookings.yaml, save it, re-sync scheduled tasks.
 
-The menu and the web page both apply changes through `Changes` and only show the
-`SaveResult`. The Windows password for signed-out runs is held here, in memory only,
-for as long as the menu or web page is open.
+Menu and web page both use `Changes` and show the returned `SaveResult`. The Windows
+password (signed-out runs) is kept in memory only, while the menu or web page is open.
 """
 from __future__ import annotations
 
@@ -18,11 +17,11 @@ from .config import Booking, Config
 class SaveResult:
     ok: bool
     saved: str = ""
-    errors: list[str] = field(default_factory=list)      # the change wasn't saved
+    errors: list[str] = field(default_factory=list)      # change not saved
     warnings: list[str] = field(default_factory=list)
     cfg: Config | None = None
-    synced: bool = False                                 # Task Scheduler was reached
-    task_problem: str = ""                               # couldn't reach Task Scheduler at all
+    synced: bool = False                                 # Task Scheduler reached
+    task_problem: str = ""                               # Task Scheduler unreachable
     task_note: str = ""
     task_errors: list[str] = field(default_factory=list)
     need_windows_password: bool = False
@@ -30,7 +29,7 @@ class SaveResult:
     removed: int = 0
 
     def as_dict(self) -> dict:
-        """The web page's JSON."""
+        """JSON dict for the web page."""
         if self.errors:
             return {"ok": False, "errors": self.errors}
         out: dict[str, Any] = {"ok": self.ok}
@@ -46,7 +45,7 @@ class SaveResult:
 
 
 class SignedOutBlocked(Exception):
-    """Running while signed out can't work on this PC."""
+    """Raised for signed-out runs when Credential Guard is running."""
 
 
 CREDENTIAL_GUARD_TEXT = ("This PC has Windows Credential Guard turned on. With it, Windows doesn't start "
@@ -56,8 +55,8 @@ CREDENTIAL_GUARD_TEXT = ("This PC has Windows Credential Guard turned on. With i
 
 class Changes:
     def __init__(self, ask_password: Callable[[], str] | None = None):
-        """`ask_password`, if given, is asked once for the Windows password when signed-out
-        runs are on and none is held (the menu); without it the SaveResult says one is needed."""
+        """`ask_password`: called once when signed-out runs are on and no password is held.
+        Without it, SaveResult.need_windows_password is set instead."""
         self.windows_password: str | None = None
         self.ask_password = ask_password
 
@@ -71,7 +70,7 @@ class Changes:
         return out
 
     def sync(self, cfg: Config) -> SaveResult:
-        # With Credential Guard, Windows never starts signed-out tasks: never ask for the password.
+        # Credential Guard: signed-out tasks never start, so no password is asked for.
         blocked = bool(cfg.run_signed_out and scheduler.credential_guard_running())
         signed_out = cfg.run_signed_out and not blocked
         if signed_out and self.windows_password is None and self.ask_password:
@@ -82,7 +81,7 @@ class Changes:
         except Exception as e:  # noqa: BLE001
             return SaveResult(False, cfg=cfg, task_problem=f"Couldn't update Task Scheduler: {e}")
         if r.logon == "InteractiveToken" and pw:
-            self.windows_password = None   # Windows wouldn't take it; don't keep it
+            self.windows_password = None   # logon is not Password: drop the password
         return SaveResult(not r.errors, cfg=cfg, synced=True, task_note=r.note, task_errors=r.errors,
                        need_windows_password=bool(signed_out and r.logon != "Password" and not pw),
                        registered=len(r.registered), removed=len(r.removed))

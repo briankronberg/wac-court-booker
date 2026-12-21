@@ -1,7 +1,5 @@
-"""The page's HTML files must be installed with the package, and declared the way
-setuptools expects (no 'absent from packages' warning when installing). The page
-check looks where the wacbooker package loads from, so it works both in the repo
-and in an installed copy."""
+"""Web pages and app icon: declared package data, present in the wacbooker package
+(repo and installed copy alike)."""
 import tomllib
 from pathlib import Path
 
@@ -41,7 +39,7 @@ def test_setup_gives_the_shortcuts_the_icon():
     start = text.index("function Save-Shortcut")
     assert "IconLocation" in text[start:start + 800]
     line = next(l for l in text.splitlines() if "$icon = &" in l)
-    assert " -I -c " in line   # isolated: never the copy in the current folder
+    assert " -I -c " in line   # isolated (-I) run
 
 
 def test_setup_records_what_it_installs_and_ships_the_uninstaller():

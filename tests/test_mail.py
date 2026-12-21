@@ -1,5 +1,5 @@
-"""Email summaries: one plain email per scheduled run, sent with the person's own mail
-account. The password lives in Windows Credential Manager, never in bookings.yaml."""
+"""Email: one plain-text email per scheduled run, sent from the sender account.
+Password is stored in Credential Manager, not in the config."""
 from wacbooker import config, mail
 
 
