@@ -1,8 +1,7 @@
-"""The log file and Windows toasts.
+"""Log file and Windows toasts.
 
-Toasts use an app ID registered under HKCU so they show as "WAC Court Booker".
-When nobody is signed in there's no desktop to show them on; the log and
-results file are always written.
+Toasts use the app ID AUMID, registered under HKCU, so they show as APP_NAME.
+toast() returns False if Windows can't show one. The log is always written.
 """
 from __future__ import annotations
 
@@ -17,6 +16,7 @@ _log: logging.Logger | None = None
 
 
 def logger() -> logging.Logger:
+    """The 'wacbooker' logger: INFO to log_file() (2 MB, 5 rotated copies). Creates the folders on first call."""
     global _log
     if _log is None:
         paths.ensure()
@@ -30,13 +30,13 @@ def logger() -> logging.Logger:
 
 
 def tagged(tag: str) -> Callable[[str], None]:
-    """A log function whose lines start with [tag], e.g. the booking's name."""
+    """Log function writing '[tag] message' lines, e.g. tag = booking name."""
     lg = logger()
     return lambda m: lg.info(f"[{tag}] {m}")
 
 
 def register_app_id() -> None:
-    """Toast sender name. HKCU only, no admin rights needed."""
+    """Register APP_NAME as the toast sender under HKCU. OSError is ignored."""
     try:
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
@@ -48,7 +48,7 @@ def register_app_id() -> None:
 
 
 def toast(title: str, body: str) -> bool:
-    """Show a toast. Returns False (and logs why) if Windows wouldn't show one."""
+    """Show a toast with title and body. True if shown; else False, and the reason is logged."""
     if sys.platform != "win32":
         return False
     try:
@@ -58,6 +58,6 @@ def toast(title: str, body: str) -> bool:
         t.text_fields = [title, body]
         InteractableWindowsToaster(APP_NAME, notifierAUMID=AUMID).show_toast(t)
         return True
-    except Exception as e:  # noqa: BLE001 -- no interactive session, notifications off, etc.
+    except Exception as e:  # noqa: BLE001
         logger().info(f"toast not shown ({type(e).__name__}: {str(e)[:120]})")
         return False

@@ -1,4 +1,4 @@
-"""Ball machine bookings: the setting, Prime Time, finding a machine and a court, staging (offline)."""
+"""Ball machine: setting, Prime Time, machine search, staging."""
 import asyncio
 import json
 from datetime import timedelta
@@ -46,14 +46,14 @@ def test_find_machine_prefers_the_genie():
     got = asyncio.run(site.find_open("12/04/2026", 600, [60], "machine:either"))
     assert sorted(got[60]) == [2, 3, 8, 9, 10]
     assert {s.provider for s in got[60].values()} == {"442"}
-    # 7:00 AM: the Genie is out, so "either" takes the regular machine; "genie" finds nothing.
+    # 7:00 AM: Genie unavailable; "either" falls back to regular machine; "genie" finds none.
     got = asyncio.run(site.find_open("12/04/2026", 420, [30], "machine:either"))
     assert {s.provider for s in got[30].values()} == {"121"}
     assert asyncio.run(site.find_open("12/04/2026", 420, [30], "machine:genie"))[30] == {}
 
 
 def test_machine_service_follows_prime_time():
-    # 12/04/2026 is a Friday: 9:00-10:30 AM is Prime Time, the evening isn't.
+    # Fri 12/04/2026: 9:00 AM is Prime Time; 6:00 PM is not.
     assert S.machine_service("genie", "12/04/2026", 540, 60)[1] == S.MACHINES["genie"]["services"][1][1]
     assert S.machine_service("genie", "12/04/2026", 1080, 60)[1] == S.MACHINES["genie"]["services"][0][1]
     assert S.machine_service("regular", "12/05/2026", 540, 60)[2] == 113  # Saturday
@@ -118,7 +118,7 @@ def test_api_reads_the_value_and_refuses_on_a_message():
     site.url, site.js = url, js
     ok = {"status": 200, "url": "x", "text": json.dumps({"d": {"Value": [1], "Message": "note", "IsException": False}})}
     answers.append(dict(ok))
-    assert asyncio.run(site.api("GetX", {})) == [1]  # a note on a read is fine
+    assert asyncio.run(site.api("GetX", {})) == [1]  # message on a read: value returned
     answers.append(dict(ok))
     try:
         asyncio.run(site.api("SetScheduleInformation", {}, strict=True))

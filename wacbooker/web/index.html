@@ -277,7 +277,7 @@ function toast(msg, bad = false) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), bad ? 9000 : 4500);
 }
 
-// Show what a save did; ask for the Windows password if signed-out runs need it again.
+// Shows a save result; asks for the Windows password when signed-out runs need it.
 async function afterSave(r, okText) {
   if (!r.ok) { toast((r.errors || ["That wasn't saved."]).join(" "), true); return false; }
   const notes = [okText || "Saved."];
@@ -387,7 +387,7 @@ document.querySelectorAll("nav.tabs button").forEach((b) => (b.onclick = () => {
 async function refresh() {
   S = await api("/api/state");
   $("#ver").textContent = "version " + S.version;
-  // The calendar window follows its own job.
+  // Jobs of kind calendar or reservations are not followed here.
   if (S.job && !S.job.done && !dlg.open && !["calendar", "reservations"].includes(S.job.kind)) followJob(S.job, () => {});
   if (!S.logins.length && welcomeStep === null) welcomeStep = 0;
   render();
@@ -544,7 +544,7 @@ function summaryText(f) {
   return { ok: true, text: `${when}, ${spanText(f.time, f.length)} (${f.length} minutes${shorter}). ${whatText(f)}${f.partners.length ? ` with ${namesText(f.partners)}` : ""}. ${courts}.${alsoTxt}${how}${thenTxt}` };
 }
 
-// Prime Time (the club's FAQ). Singles in these hours can only be booked 24 hours ahead.
+// Prime Time spans on weekday wd (0 = Mon): [start, end] minutes after midnight. Singles there book 24 h ahead.
 function primeSpans(wd) { return ((S.prime_time || {}).spans || []).filter(([days]) => days.includes(wd)).map(([, a, z]) => [a, z]); }
 function splitPrime(wd, start, len) {
   const cuts = new Set([start, start + len]);
@@ -562,7 +562,7 @@ function formWeekday(f) {
   if (!f.date) return null;
   return (new Date(f.date + "T12:00:00").getDay() + 6) % 7;
 }
-// null (not Prime Time, or doubles), {kind:"all"} or {kind:"split", main, prime}.
+// Prime Time part of booking f: null (not singles or machine, or wholly outside Prime Time), {kind:"all"}, or {kind:"split", main, prime}.
 function primeOf(f) {
   const wd = formWeekday(f);
   if (!["singles", "machine"].includes(f.play) || wd === null || f.time === null) return null;
@@ -570,7 +570,7 @@ function primeOf(f) {
   if (p.length === 1) return p[0].prime ? { kind: "all" } : null;
   return { kind: "split", main: p.find((x) => !x.prime), prime: p.find((x) => x.prime) };
 }
-// Times close to the chosen one that stay all inside or all outside Prime Time.
+// Up to 3 {start, len} options for split bookings: start 05:00 to 21:30, len 30, 60 or 90, each wholly inside or outside Prime Time.
 function primeFixes(f) {
   const wd = formWeekday(f), pt = primeOf(f);
   if (!pt || pt.kind !== "split") return [];
@@ -691,7 +691,7 @@ function renderForm(el) {
   const cancel = () => { form = null; render(); };
   $("#f-cancel").onclick = cancel; $("#f-cancel2").onclick = cancel;
   $("#f-reset").onclick = () => {
-    // A new booking goes back to the defaults; a change goes back to the saved booking.
+    // Reset target: defaults for a new booking, the saved booking for a change.
     const saved = f.old_name ? (S.bookings || []).find((x) => x.name === f.old_name) : null;
     startForm(saved || null);
     toast(saved ? "Back to the saved booking." : "Every field is back to the start.");
@@ -777,8 +777,8 @@ function renderForm(el) {
   if ($("#f-now")) $("#f-now").onclick = bookNow;
 }
 
-// ----- booking windows (club time is US Central). A time opens 169 hours ahead; Prime Time
-// singles and ball machines 24 hours ahead; a split booking's two parts open separately.
+// ----- booking windows (club time: US Central). Opens 169 h before start; Prime Time part (singles, machine) 24 h before.
+// Split bookings: each part opens on its own.
 function centralMs(iso, m) {
   const [y, mo, d] = iso.split("-").map(Number);
   const wall = Date.UTC(y, mo - 1, d, Math.floor(m / 60), m % 60);
@@ -793,7 +793,7 @@ function partsOf(f) {
   if (pt.kind === "all") return [{ start: f.time, length: f.length, lead: 24 }];
   return [{ ...pt.main, lead: 169 }, { ...pt.prime, lead: 24 }];
 }
-// The date Book Now books: a one-off's date, or a weekly booking's soonest date still ahead.
+// Date Book Now uses: f.date for a one-off; for weekly, the soonest matching weekday within 8 days whose start is still ahead. Null if none.
 function soonestDate(f) {
   if (!f.weekly) return f.date;
   if (f.day === null || f.time === null) return null;
@@ -807,8 +807,8 @@ function soonestDate(f) {
 function whenText(ms) {
   return new Date(ms).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
-// saveOk: Save booking can schedule it (weekly, or a one-off whose window opens more than
-// 20 minutes from now). nowOk: Book Now can book nowDate straight away.
+// Returns {saveOk, nowOk, nowDate, note}. saveOk: Save booking can schedule it (weekly, or a one-off whose window opens more than 20 min from now).
+// nowOk: Book Now can book nowDate now.
 function windowState(f) {
   const out = { saveOk: true, nowOk: false, nowDate: null, note: "" };
   const day = soonestDate(f);
@@ -849,7 +849,7 @@ async function bookNow() {
   await refresh();
 }
 
-// The date a weekly booking books next: the first such weekday more than a week away.
+// First date with weekday wd on or after 7 days from today. Null if wd is null.
 function nextWeekly(wd) {
   if (wd === null || wd === undefined) return null;
   const d = new Date(); d.setDate(d.getDate() + 7);
@@ -866,7 +866,7 @@ function openCalendar(day, login, time, length) {
   try { w.focus(); } catch (e) { /* fine */ }
 }
 
-// A court picked in the calendar window fills the open booking form.
+// wacb-pick from the calendar window: sets the open form's date and time, and moves the picked court first.
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data || e.data.type !== "wacb-pick") return;
   const { date: d, time: m, court: c } = e.data;
@@ -902,8 +902,7 @@ function familyJob(login) {
 }
 
 // ------------------------------------------------------------------ my reservations
-// What's booked on the club site for a date range (default: today and the next 29 days),
-// with Cancel. Read through the app's warm club session, so it takes a few seconds.
+// Club-site bookings for a date range (default: today and the next 29 days), with Cancel. Uses the signed-in club session; takes seconds.
 const RES = { preset: "next30", from: null, to: null, family: true, login: null, data: null, loading: false, error: "" };
 function resRange(p) {
   const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return isoDay(x); };

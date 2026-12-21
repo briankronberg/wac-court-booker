@@ -19,7 +19,7 @@ def doc():
 
 @pytest.fixture
 def synced(monkeypatch):
-    """Task Scheduler stand-in: records (run_signed_out, password); Windows refuses 'bad'."""
+    """Stub for scheduler.sync: records (run_signed_out, password); password 'bad' gives InteractiveToken."""
     calls = []
 
     def sync(cfg, pw=None):
@@ -70,7 +70,7 @@ def test_a_password_windows_refuses_is_dropped(doc, synced):
     ch.set_signed_out(doc, True)
     ch.set_windows_password("bad")
     out = ch.save(doc, "a")
-    assert out.task_note == "note"         # Windows' reason is shown; the password isn't kept
+    assert out.task_note == "note"         # task_note returned; password dropped
     assert ch.windows_password is None
 
 

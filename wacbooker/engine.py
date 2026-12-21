@@ -1,17 +1,14 @@
-"""The booking engine: stage before W, commit from W + 1 s, read every answer.
+"""Booking engine: stage the slot before W, commit from W + 1 s, read every answer.
 
-It talks to the club site only through the `Site` interface below, and to
-time only through a `Clock`, so the whole run can be tested offline with a
-fake site and a fake clock (tests/test_engine.py).
+Talks to the club site only through the `Site` protocol and to time only through
+`Clock`, so runs are testable offline with a fake site and clock.
 
-Lessons carried over from the author's system:
-- Stage everything early; keep the staged page fresh until 45 s before W.
-- The server turns commits away harmlessly until about W + 43-45 s, so press
-  from W + 1 s once a second; early refusals cost nothing.
-- Never press again over an unanswered commit: check the reservation report
-  (and, failing that, the grid) first, so a run can't double-book.
-- The site glitches for one login now and then (empty grid, a participants
-  page that never loads): retry the whole staging sequence.
+Invariants:
+- Staged page reloads stop at W - 45 s.
+- Commits from W + 1 s, once a second. Commits before about W + 43 s are refused harmlessly.
+- No new commit while one is unanswered: the reservation report (then the grid) is
+  checked first, so a run can't double-book.
+- Site glitches (empty grid, participants page not loading) retry the staging sequence.
 """
 from __future__ import annotations
 
@@ -31,8 +28,7 @@ OFFPAGE = "OFFPAGE"       # the answer landed somewhere else (bounced, signed ou
 NO_POST = "NO_POST"       # the press didn't send anything
 UNKNOWN = "UNKNOWN"       # a commit was sent and no answer came back
 NOT_READY = "NOT_READY"   # the page was still loading; nothing was sent
-# NOT_READY detail for a check made too soon after the last fresh load: nothing was
-# looked at, so the press loop neither logs nor counts it.
+# NOT_READY detail when checked too soon after a fresh load; not logged or counted as a press.
 WAITING = "waiting for the next fresh load"
 
 EARLY_MARKERS = ("advance", "eligible for enrollment")
@@ -46,13 +42,13 @@ def is_early_rejection(message: str) -> bool:
 
 @dataclass(frozen=True)
 class Slot:
-    date: str        # MM/DD/YYYY, the site's format
+    date: str        # MM/DD/YYYY
     start: int       # minutes after midnight
     length: int
     court: int
     resource: str = ""
     service: str = ""
-    provider: str = ""   # a ball machine's id, for ball machine bookings
+    provider: str = ""   # site provider id: "442" Genie, "121" ball machine, "" none
 
     @property
     def end(self) -> int:
@@ -98,10 +94,8 @@ class Clock(Protocol):
 
 
 class RealClock:
-    """Club time on a steady timer. It starts from PC time plus a correction measured
-    against internet time, then runs on the monotonic clock, so Windows adjusting its
-    own clock during the wait can't move the window. `resync()` re-reads the club
-    server's clock (just before the window) and shifts to it."""
+    """Club time from the monotonic clock: PC time + `offset` at start. `resync()` moves
+    it to the club server's clock. Later Windows clock changes don't move it."""
 
     def __init__(self, offset: float = 0.0, measure: Callable[[], tuple[float, float]] | None = None):
         self.offset = offset
@@ -142,14 +136,14 @@ class RealClock:
 @dataclass
 class Timing:
     first_tick: float = 1.0      # first press at W + 1 s
-    give_up: float = 240.0       # stop pressing about 4 minutes after W
-    keepalive: float = 60.0      # reload the staged page this often
-    freeze: float = 45.0         # no reloads in the last 45 s before W
+    give_up: float = 240.0       # last press at most W + 240 s
+    keepalive: float = 60.0      # s between staged-page reloads
+    freeze: float = 45.0         # no reloads from W - 45 s on
     stage_by: float = 90.0       # staging retries stop at W - 90 s
-    resync_by: float = 8.0       # re-read the club clock if there's this long before W
-    late_ok: float = 20 * 60.0   # a run that starts this late still books what's open
-    force_after: float = 75.0    # from W + 75 s, press a switched-off page now and then
-    force_every: float = 15.0
+    resync_by: float = 8.0       # club clock resync when at least this many s before W
+    late_ok: float = 20 * 60.0   # max s after W for a run that still books
+    force_after: float = 75.0    # from W + 75 s, forced presses on a switched-off page
+    force_every: float = 15.0    # s between forced presses
     login_tries: int = 3
 
 
@@ -183,12 +177,12 @@ def pick(open_by_len: dict[int, dict[int, Slot]], booking: Booking,
     return None
 
 
-DAY_LIMIT = 2  # the club's reservations per account per day
+DAY_LIMIT = 2  # max reservations per login per day
 
 
 def day_conflict(rows: list[dict], date: str, start: int, end: int) -> str | None:
-    """Why the club would turn this booking away, from the login's own reservations
-    (Reservation Report rows): one already overlapping the time, or the daily limit."""
+    """Reason the club would refuse [start, end) minutes on `date` (MM/DD/YYYY), given
+    reservation rows (dicts with date, start, end): an overlap, or DAY_LIMIT reached. Else None."""
     rows = [r for r in rows if clubtime.same_day(r.get("date") or "", date)]
     d = datetime.strptime(date, "%m/%d/%Y")
     day = f"{d:%a} {d.month}/{d.day}"
@@ -218,8 +212,8 @@ class Engine:
         self.lines: list[str] = []
         self.attempts: list[dict] = []
         self._forced_at = -1e9
-        self.chooser = chooser        # replaces pick (coordinated logins share a Group)
-        self.first_court = first_court  # this login's court from an earlier part, if it has one
+        self.chooser = chooser        # replaces pick
+        self.first_court = first_court  # court from an earlier part of the booking, or None
 
     # ------------------------------------------------------------ helpers
     def log(self, msg: str) -> None:
@@ -266,7 +260,7 @@ class Engine:
         summary = {L: sorted(v) for L, v in open_by_len.items()}
         self.log(f"open courts by length: {summary}")
         if self.first_court is not None:
-            # the court an earlier part got goes first: back-to-back and Prime Time sit next to it
+            # first_court, if open at a length, is chosen first
             for L in self.b.lengths:
                 s = (open_by_len.get(L) or {}).get(self.first_court)
                 if s is not None and (self.first_court, L) not in self.tried:
@@ -276,8 +270,8 @@ class Engine:
         return pick(open_by_len, self.b, self.tried)
 
     async def stage_best(self, deadline: float) -> bool:
-        """Stage the best open slot, retrying glitches until `deadline` and
-        moving down the list when a court turns out to be taken."""
+        """Stage the best open slot; retry glitches until `deadline`; skip courts found
+        taken. True if staged, False if none open. Raises SiteError when out of time."""
         attempt = 0
         while True:
             slot = None
@@ -323,8 +317,7 @@ class Engine:
                 await self.restage(deadline=freeze_at)
 
     async def restage(self, deadline: float) -> bool:
-        """Get back onto a staged participants page: same slot if it's still
-        open, otherwise the next choice."""
+        """Re-stage the current slot if still open, else the next choice. True if staged."""
         if self.slot is not None:
             try:
                 await self.site.stage(self.slot)
@@ -376,12 +369,11 @@ class Engine:
         if late > 0:
             return self.result("not_booked", "Not booked: the run started too late for this window.")
         if self.clock.now() > self.W - self.t.stage_by:
-            # Started late (the PC was off or asleep): a late court beats no court, so
-            # still book whatever is open, with the usual few minutes to do it.
+            # Started late: press for give_up s from now.
             give_up = max(give_up, self.clock.now() + self.t.give_up)
             if self.rel() > 0:
                 self.log(f"started {self.rel():.0f}s after the window; booking whatever is still open")
-        # Wait until the staging lead (the task starts early to absorb DST).
+        # Wait until W - STAGE_LEAD.
         await self.sleep_until(self.W - clubtime.STAGE_LEAD.total_seconds())
         self.log(f"run for {self.b.name}: {self.b.describe()}")
         stage_deadline = max(self.W - self.t.stage_by, self.clock.now() + 120)
@@ -398,7 +390,7 @@ class Engine:
             staged = False
             self.log(f"staging gave up: {e}")
         if not staged and self.slot is None and self.rel() < 0:
-            # Pre-window every free court should show; nothing means nothing to win.
+            # Before W, nothing staged and no court open: nothing to book.
             if not await self._any_open():
                 return self.result("not_booked", self._none_open_msg())
         if self.rel() < -self.t.freeze:
@@ -408,8 +400,8 @@ class Engine:
         return await self.commit_loop(give_up)
 
     async def day_check(self) -> str | None:
-        """Read the login's reservations for the day; a reason the club would refuse, or
-        None. If the report can't be read, carry on: the club will say no if it must."""
+        """Reason the club would refuse this booking given the day's reservations, else None.
+        An unreadable report gives None (the club still refuses if it must)."""
         read = getattr(self.site, "reservations", None)
         if read is None:
             return None
@@ -429,7 +421,7 @@ class Engine:
             return True  # can't tell: keep trying in the commit loop
 
     async def commit_loop(self, give_up: float) -> RunResult:
-        # Started late: the presses go from now, once a second, not in a burst to catch up.
+        # Presses once a second from now (no catch-up burst).
         n = max(self.t.first_tick, float(int(self.rel()) + 1))
         while self.clock.now() < give_up:
             await self.sleep_until(self.W + n)
@@ -440,14 +432,13 @@ class Engine:
                         return self.result("not_booked", self._none_open_msg())
                     await self.clock.sleep(2)
                     continue
-            # Long after the usual opening (about W + 44 s) and still no switched-on page:
-            # press anyway now and then, in case the page never shows its rows on.
+            # Past force_after without a switched-on page: forced presses, every force_every s.
             force = self.rel() > self.t.force_after and self.rel() - self._forced_at >= self.t.force_every
             if force:
                 self._forced_at = self.rel()
             a = await self.site.attempt(self.b.partners, force=force)
             if a.outcome == NOT_READY and a.detail == WAITING:
-                n -= 1  # not a press: it mustn't push the once-a-second schedule ahead
+                n -= 1  # not a press: schedule unchanged
                 await self.clock.sleep(0.1)
                 continue
             rec = {"t": round(self.rel(), 1), "outcome": a.outcome, "detail": a.detail[:120],
@@ -469,8 +460,7 @@ class Engine:
                         "unsure",
                         f"Not sure: the club site didn't answer for {self.slot.describe()}. "
                         f"Check your reservations on the club site before booking by hand.")
-            # Turned away for another reason, bounced, or not in the report:
-            # was the court taken?
+            # Other refusal, bounce, or not in the report: check whether the court was taken.
             try:
                 still_open = await self.site.slot_still_open(self.slot)
             except SiteError:

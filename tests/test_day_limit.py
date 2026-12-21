@@ -1,4 +1,4 @@
-"""The club's daily limit and clashes with the login's own reservations (offline)."""
+"""Daily limit (2 reservations per login per day) and time clashes with own reservations."""
 import asyncio
 from datetime import date
 
@@ -24,7 +24,7 @@ def test_day_conflict():
     assert day_conflict([res(420, 510), res(1170, 1260, "12/16/2026")], D, 1080, 1170) is None
     assert "2 reservations on Tue 12/15" in day_conflict([res(420, 510), res(510, 600)], D, 1080, 1170)
     assert "from 6:30 PM to 8:00 PM on Tue 12/15" in day_conflict([res(1110, 1200)], D, 1080, 1170)
-    assert day_conflict([res(1170, 1260)], D, 1080, 1170) is None  # back to back is fine
+    assert day_conflict([res(1170, 1260)], D, 1080, 1170) is None  # back to back: no clash
 
 
 def run(mine):

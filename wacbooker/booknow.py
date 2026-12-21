@@ -1,4 +1,4 @@
-"""Book Now: book a one-off booking straight away, its window already open."""
+"""Book Now: book a one-off booking immediately, for every login."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -14,13 +14,13 @@ Say = Callable[[str], None]
 # ---------------------------------------------------------------- book now
 
 def book_now_block(b: Booking, now: datetime) -> str | None:
-    """Why a one-off booking can't be booked right now, or None: every part's booking
-    window must be open and the time still ahead."""
+    """Reason the booking can't be booked now, or None. Each part (except NEXT and GUARD)
+    must start after now and have its booking window open."""
     for p in b.parts:
         if p.key == PartKey.NEXT:
-            continue  # the second session defers instead of blocking: its window is checked at booking
+            continue  # NEXT: not checked here; defers at booking time
         if p.key == PartKey.GUARD:
-            continue  # Book Now doesn't book the guard slot: once play opens, it protects nothing
+            continue  # GUARD: not checked
         st = clubtime.slot_start(b.date, p.time)
         when = f"{clubtime.fmt_span(p.time, p.length)} on {b.date:%a} {b.date.month}/{b.date.day}"
         if st <= now:
@@ -32,20 +32,18 @@ def book_now_block(b: Booking, now: datetime) -> str | None:
 
 
 async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
-    """Book a one-off booking straight away, its window already open: the same part run
-    a scheduled task uses, with W = now, for every login at once. A Prime Time part goes
-    second, each login's court first, and only if the first part was booked for every
-    login. A second session books right after, if its window is open (it defers
-    otherwise) and even if the first part didn't book.
-    Returns 'booked', 'not_booked' or 'unsure'."""
+    """Book the parts for every login at once, with W = now: the scheduled part run.
+    GUARD parts are skipped. PRIME runs after the previous part, on its courts;
+    partrun.prime_skip may stop the run. NEXT defers if its window is closed. A failed
+    part stops the run unless a NEXT part follows it. Returns 'booked' if every part
+    booked for every login (deferred NEXT counts), 'unsure' if any unsure, else 'not_booked'."""
     log = notify.tagged(f"book now {b.name}")
     clk = clock or RealClock()
     why = book_now_block(b, clubtime.now_central())
     if why:
         say(f"Not booked: {why}.")
         return "not_booked"
-    # Book Now books only the play itself: once its window is open, every slot that
-    # starts earlier is open too, so a guard slot would protect nothing.
+    # GUARD parts are not booked.
     parts = [p for p in b.parts if p.key != PartKey.GUARD]
     statuses: list[str] = []
     first_courts = None
@@ -53,7 +51,7 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
     for p in parts:
         pb = b.for_part(p.key)
         st = clubtime.slot_start(b.date, p.time)
-        w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now: the window is open
+        w = datetime.fromtimestamp(clk.now(), clubtime.CENTRAL)  # W = now
         if p.key == PartKey.PRIME:
             why = partrun.prime_skip(pb, first_courts)
             if why:
@@ -79,8 +77,7 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         if not all(r.booked for r in out.values()):
             if p.key == PartKey.NEXT or not any(q.key == PartKey.NEXT for q in parts):
                 break
-            # a first part that didn't book doesn't stop the second session:
-            # playing it alone is still play
+            # a failed non-NEXT part doesn't stop a following NEXT part
     n = len(b.members)
     if statuses and all(s == "booked" for s in statuses) and len(statuses) + deferred * n == len(parts) * n:
         return "booked"

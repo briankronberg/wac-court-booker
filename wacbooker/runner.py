@@ -1,4 +1,4 @@
-"""What the menu and the scheduled tasks actually run."""
+"""Booking runs: entry points for the menu and the scheduled tasks."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,7 @@ Say = Callable[[str], None]
 
 
 def keep_awake(on: bool = True) -> None:
-    """Stop Windows sleeping while a booking runs."""
+    """Set (on=True) or release Windows' keep-awake state for this thread."""
     try:
         flags = 0x80000000 | (0x00000001 if on else 0)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
         ctypes.windll.kernel32.SetThreadExecutionState(flags)
@@ -28,7 +28,8 @@ def keep_awake(on: bool = True) -> None:
 
 @contextmanager
 def run_lock(name: str):
-    """One run per booking at a time (Task Scheduler also refuses a second copy)."""
+    """Hold an exclusive lock for `name` (non [A-Za-z0-9_-] characters become "_").
+    Raises RuntimeError if the lock is held."""
     paths.ensure()
     p = paths.locks_dir() / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".lock")
     f = open(p, "a+")
@@ -52,10 +53,10 @@ def run_lock(name: str):
 
 
 def run_and_report(name: str, part: PartKey | str = PartKey.MAIN) -> int:
-    """What the scheduled task runs: the booking run, then (when email is set up) one
-    plain email with what its notifications said, and the engine's timing lines under a
-    details divider. A guard-slot run emails unless its guard slot was booked: then
-    the booking's own run says what happened to the guard slot."""
+    """Run `part` of booking `name`; then, if email is set up, send one email with its
+    notifications and the engine's timing lines. Returns the exit code (0 ok, 1 not
+    booked, 2 config error). A guard run whose only notification is 'Guard slot booked'
+    sends no email."""
     seen: list[tuple[str, str]] = []
     lines: list[str] = []
     lg = notify.logger()
@@ -76,14 +77,13 @@ def run_and_report(name: str, part: PartKey | str = PartKey.MAIN) -> int:
     finally:
         notify.toast = real
         lg.removeHandler(grab)
-    # A booked guard slot is reported by the booking's own run; anything else from the
-    # guard run (no court free, an error) is worth an email before the main window.
+    # A booked guard slot is not emailed here; other guard-run notifications are.
     if not seen or (part == PartKey.GUARD and all(t == "Guard slot booked" for t, _ in seen)):
         return rc
     _, cfg = config.load()
     if not cfg.ok or not mail.configured(cfg):
         return rc
-    # Only the engine's timing lines (no names): "[booking] W+44.9s press -> CONFIRMED".
+    # Engine timing lines only (no names), e.g. "[booking] W+44.9s press -> CONFIRMED".
     details = [x for x in lines if re.search(r"\] W[+-]\d", x)
                and "signed in as" not in x and "run for" not in x]
     summary = "\n\n".join(f"{t}\n{b}" for t, b in seen)
@@ -122,7 +122,7 @@ def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
     if occ is None:
         past = [o for o in b.occurrences(now - timedelta(hours=12), 2, part) if o.window < now]
         if past and results.already_ran(name, past[0].day, part):
-            # the daylight-saving week: its own trigger ran this window, then the weekly one fired
+            # window already run by its own trigger (daylight-saving week)
             log(f"{clubtime.fmt_when(past[0].start)} was already run; nothing to do")
             return 0
         if past and past[0].day not in b.skip:
@@ -142,9 +142,7 @@ def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
     pb = b.for_part(part)
     first_courts = None
     if part == PartKey.NEXT:
-        # The first part runs before this one, so its court isn't known yet: partrun.run
-        # calls this once it has waited. A second session still books when the first part
-        # wasn't booked, so members without one are left out.
+        # Read by partrun.run after its wait. Members without a first-part court are left out.
         def first_courts():
             got = {m.login: results.first_part_court(name, occ.day, m.login, b.login) for m in b.members}
             return {l: c for l, c in got.items() if c is not None}
@@ -167,7 +165,7 @@ def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
         notify.toast("Not booked", msg)
         return 1
     if part == PartKey.GUARD:
-        # The guard run has its own lock: the main task starts while this one still runs.
+        # Own lock: the main run can start while this one still runs.
         try:
             with run_lock(name + PartKey.GUARD.task_suffix):
                 keep_awake(True)
@@ -187,11 +185,11 @@ def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
         return rc
     guards = None
     if part == PartKey.MAIN and b.blocker:
-        # Looked up after the wait: the guard run may still be going when this task starts.
+        # Read after partrun's wait; the guard run may still be running.
         def guards():
             return {m.login: results.guard_slot(name, occ.day, m.login, b.login) for m in b.members}
     try:
-        with run_lock(name + part.task_suffix):  # each part has its own lock: the main run holds `name`
+        with run_lock(name + part.task_suffix):  # one lock per part; the main part's is `name`
             keep_awake(True)
             try:
                 out = asyncio.run(partrun.run(cfg, pb, occ, log, first_courts, guards))
@@ -207,7 +205,7 @@ def run_booking(name: str, part: PartKey | str = PartKey.MAIN) -> int:
 
 
 def _report(b: Booking, part: PartKey, occ: clubtime.Occurrence, out: dict, log) -> int:
-    """Record each login's outcome and show one notification for the part."""
+    """Record each login's outcome, toast the part's summary. Returns 0 if all booked, else 1."""
     all_booked = all(r.booked for r in out.values())
     pp = b.find_part(PartKey.PRIME)
     if pp is not None and part == PartKey.MAIN and all_booked:

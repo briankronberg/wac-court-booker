@@ -1,4 +1,4 @@
-"""Book Now: when it's allowed, the run itself and the page's job (offline)."""
+"""Book Now: allowed windows, immediate booking run, page job."""
 import asyncio
 from datetime import timedelta
 
@@ -22,12 +22,12 @@ def one_off(days, minutes, play="doubles", partners=("Pat Lee", "Sam Ortiz", "Ki
 
 def test_block_reasons():
     now = clubtime.now_central()
-    assert booknow.book_now_block(one_off(3, 18 * 60), now) is None                   # inside 169 h
-    assert "opens" in booknow.book_now_block(one_off(9, 18 * 60), now)                # a week and more away
+    assert booknow.book_now_block(one_off(3, 18 * 60), now) is None                   # within 169 h
+    assert "opens" in booknow.book_now_block(one_off(9, 18 * 60), now)                # beyond 169 h
     past = one_off(0, 5 * 60)
     if clubtime.slot_start(past.date, past.time) <= now:
         assert "already started" in booknow.book_now_block(past, now)
-    # Prime Time singles open only 24 hours ahead: 3 days out isn't open yet.
+    # Prime Time singles open 24 h ahead: 3 days out is not yet open.
     d = (now + timedelta(days=3)).date()
     while d.weekday() > 3:
         d += timedelta(days=1)
@@ -55,7 +55,7 @@ def test_book_now_books_straight_away(monkeypatch):
     row = saved_rows()[0]
     assert row["kind"] == "book-now" and row["status"] == "booked" and row["court"] == 5
     assert any(x.startswith("Booked") for x in said)
-    assert clock.slept < 60  # no waiting for a window
+    assert clock.slept < 60  # no sleep until a window
 
 
 def test_page_job_checks_first(srv, monkeypatch):  # noqa: F811

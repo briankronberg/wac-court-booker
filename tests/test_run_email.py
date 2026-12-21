@@ -1,5 +1,5 @@
-"""Each scheduled run ends with one plain email (when email is set up) saying what its
-notifications said, with the engine's timing lines under a details divider."""
+"""Each scheduled run sends one plain email (when mail is configured): notification text as
+summary, engine timing lines as details."""
 from wacbooker import cli, config, mail, notify, runner
 
 
@@ -54,8 +54,8 @@ def test_guard_run_emails_unless_the_guard_is_booked(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     sent = setup(monkeypatch, [("Guard slot booked", "Guard slot booked: Ct 5")])
     runner.run_and_report("b", "blocker")
-    assert sent == []  # the booking's own run reports the guard slot
-    # The owner wants to hear before the main window when the courts aren't free.
+    assert sent == []  # guard booked: reported by the main run
+    # Guard "not booked" and "check" outcomes are emailed.
     sent = setup(monkeypatch, [("Not booked", "No guard slot: no court is free")])
     runner.run_and_report("b", "blocker")
     assert len(sent) == 1
@@ -87,7 +87,7 @@ def test_cli_run_accepts_every_part(monkeypatch):
 
 
 def test_cli_run_part_choices_match_the_booking_parts():
-    # every part a booking can have must be runnable from a scheduled task
+    # every booking part is runnable via run --part
     from wacbooker import config
     errs = []
     b = config.parse_booking({"name": "b", "login": "me", "play": "singles", "partners": ["Pat Lee"],
@@ -104,4 +104,4 @@ def test_cli_run_part_choices_match_the_booking_parts():
     import argparse
     parser = cli.build_parser() if hasattr(cli, "build_parser") else None
     if parser is None:
-        return  # covered by test_cli_run_accepts_every_part
+        return

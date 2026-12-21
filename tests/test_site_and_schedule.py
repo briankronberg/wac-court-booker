@@ -114,15 +114,15 @@ def test_weekly_trigger_starts_15_minutes_before_the_window_with_a_daylight_savi
     assert weekly == datetime(2026, 12, 19, 5, 45)
     extra = [datetime.fromisoformat(t.find("t:StartBoundary", NS).text)
              for t in root.findall("t:Triggers/t:TimeTrigger", NS)]
-    # 3/20/2027 7:00 AM (daylight time) opens 169 h before: 3/13 5:00 AM standard time.
-    # The week it ends needs nothing extra: that window is at 7:00, after the 5:45 start.
+    # 3/20/2027 7:00 AM CDT window opens 169 h earlier: 3/13 5:00 AM CST.
+    # No extra trigger where the window is at 7:00, after the 5:45 start.
     assert extra == [datetime(2027, 3, 13, 4, 45), datetime(2028, 3, 11, 4, 45)]
 
 
 @pytest.mark.skipif(not _pc_on_central_time(), reason="checks PC clock times; needs a Central-time PC")
 def test_a_first_run_in_the_daylight_saving_week_still_gets_the_usual_weekly_time():
     b = booking(day=5, time=7 * 60)
-    now = clubtime.slot_start(date(2027, 3, 6), 12 * 60)  # next run: 3/13, the early week
+    now = clubtime.slot_start(date(2027, 3, 6), 12 * 60)  # next run: 3/13
     p = next(p for p in scheduler.plan(_cfg(b), "InteractiveToken", now) if p.name.endswith(b.name))
     root = ET.fromstring(p.xml.split("\n", 1)[1])
     weekly = datetime.fromisoformat(root.find("t:Triggers/t:CalendarTrigger/t:StartBoundary", NS).text)
@@ -131,8 +131,7 @@ def test_a_first_run_in_the_daylight_saving_week_still_gets_the_usual_weekly_tim
 
 
 def test_weekly_trigger_that_fires_after_its_week_already_ran_stays_quiet(tmp_path, monkeypatch):
-    # In the daylight-saving week the extra trigger books; the weekly one fires an hour
-    # after the window. It must not report "the PC was off".
+    # Weekly trigger firing after its booked window: already_ran is True, so it stays quiet.
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     from wacbooker import results, runner
     d = date(2027, 3, 20)

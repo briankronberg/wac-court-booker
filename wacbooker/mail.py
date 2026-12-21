@@ -1,6 +1,6 @@
-"""Email summaries: one plain email per scheduled run, sent with the person's own mail
-account (Gmail by default: an app password, kept in Windows Credential Manager under
-its own name). The password is never written to bookings.yaml, a log or an email."""
+"""Summary email per scheduled run: plain text, sent over SMTP (default smtp.gmail.com:465).
+The password is an app password in Windows Credential Manager under SERVICE. It is never
+written to bookings.yaml, a log or an email."""
 from __future__ import annotations
 
 import re
@@ -14,7 +14,7 @@ from . import APP_NAME
 
 SERVICE = APP_NAME + " email"
 DEFAULT_HOST, DEFAULT_PORT = "smtp.gmail.com", 465
-# Member numbers (and any other long number) never go in an email.
+# Runs of 5+ digits become ##### in email bodies (see compose).
 _LONG_NUMBER = re.compile(r"\b\d{5,}\b")
 
 
@@ -41,15 +41,18 @@ def delete_password(address: str) -> None:
 
 
 def sender(cfg) -> str:
-    """The account the email is sent from: email_from, or the address itself."""
+    """Sender address: email_from, else email_to."""
     return (cfg.email_from or cfg.email_to or "").strip()
 
 
 def configured(cfg) -> bool:
+    """True if email_to is set and the sender's password is saved."""
     return bool(cfg.email_to) and has_password(sender(cfg))
 
 
 def compose(cfg, subject: str, summary: str, details=()) -> EmailMessage:
+    """Build the message. Subject: "Tennis: " prefix, max 120 chars. details follow a rule
+    line. Runs of 5+ digits in the body become #####."""
     body = summary.strip() + "\n"
     if details:
         body += "\n---- details for troubleshooting ----\n" + "\n".join(details) + "\n"
@@ -63,9 +66,8 @@ def compose(cfg, subject: str, summary: str, details=()) -> EmailMessage:
 
 def send(cfg, subject: str, summary: str, details=(), smtp=smtplib.SMTP_SSL,
          starttls_smtp=smtplib.SMTP) -> tuple[bool, str]:
-    """(sent?, what happened). Never raises; never includes the password.
-    Port 465 is TLS from the first byte; any other port (587) connects in plain text
-    and upgrades with STARTTLS before logging in."""
+    """Return (sent, what happened). Never raises; the result never contains the password.
+    Port 465: TLS from the first byte. Other ports: plain connect, then STARTTLS before login."""
     if not cfg.email_to:
         return False, "no email address is set"
     who = sender(cfg)

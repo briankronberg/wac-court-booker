@@ -40,7 +40,7 @@ def test_one_off_noon_crossing_and_shorter_ok():
 
 
 def test_pc_on_by_shows_the_day_when_it_is_the_day_before():
-    # A 1:00 AM slot opens at 12:00 AM; the task starts 15 min earlier, the evening before.
+    # 1:00 AM slot: window opens 12:00 AM; task runs 15 min earlier, the evening before.
     b = weekly(time=60)
     run = booking_lines(b, NOW, None)[4]
     assert "at 12:00 AM" in run and "(PC on by Mon 11/30 11:45 PM)" in run

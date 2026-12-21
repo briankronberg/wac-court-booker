@@ -1,40 +1,33 @@
 <#
 .SYNOPSIS
-  Installs WAC Court Booker on a clean Windows in Windows Sandbox and checks it, unattended.
+  Installs WAC Court Booker in Windows Sandbox (clean Windows) and checks it, unattended.
 
 .DESCRIPTION
-  Builds a release-style zip from this working tree (or uses -Zip), starts Windows Sandbox
-  with it mapped read-only, and runs tests\sandbox\inside.ps1 there at sign-in. That script
-  installs from the zip with setup.cmd -NoWizard, then checks PowerShell 7 and Python got
-  installed, the self-test (browser and toast), check, rebuild-tasks, a run started by
-  Task Scheduler, the menu, a second setup run, and the offline unit tests.
+  Builds a release-style zip from the working tree (or uses -Zip), maps it read-only into
+  Windows Sandbox, and runs tests\sandbox\inside.ps1 at sign-in: setup.cmd -NoWizard, then
+  checks of PowerShell 7, Python, self-test, check, rebuild-tasks, a Task Scheduler run,
+  the menu, a second setup run, and the offline unit tests.
 
-  Nothing signs in to the club site: the only login in the sandbox has no password, so
-  nothing can be booked. Results land in .sandbox\<time>\out (report.json and logs).
+  Default mode never signs in to the club site (the sandbox login has no password, so no
+  booking is possible). Results: .sandbox\<time>\out (report.json, logs).
 
-  Needs the Windows Sandbox feature, and no other sandbox running (Windows allows one).
+  Requires the Windows Sandbox feature and no other running sandbox.
 
 .PARAMETER Zip
   Test this release zip instead of building one from the working tree.
 .PARAMETER TimeoutMinutes
-  Give up waiting after this long (default 40).
+  Give up waiting after this many minutes (default 40).
 .PARAMETER KeepOpen
-  Leave the sandbox window open afterwards, to look around. Closing it discards everything.
+  Leave the sandbox open afterwards. Closing it discards its contents.
 .PARAMETER HandsOn
-  Run setup with its wizard so a person can type a club login into the sandbox. A line
-  saying READY appears when the wizard is waiting. Then the signed-in checks run too, all
-  read-only (sign-in, buddy list, clock, dry run). The password goes into the sandbox's
-  own Credential Manager and is gone when the sandbox closes. Waits up to 2 hours. The
-  sandbox stays open afterwards, for -Reuse.
+  Run setup with its wizard for a person to type a club login; READY appears when the wizard
+  waits. Then read-only signed-in checks run (sign-in, buddies, clock, dry run). Password stays
+  in the sandbox's Credential Manager. Waits up to 2 hours. Sandbox stays open, for -Reuse.
 .PARAMETER Reuse
-  Update the sandbox that a -KeepOpen or -HandsOn run left open, instead of starting a
-  clean one. The new zip goes in with setup.cmd -NoWizard (an update, as a user would run
-  it), then the checks run again, including the signed-in ones if a login was typed in.
-  Takes seconds plus the checks, since PowerShell 7 and Python are already there. It
-  doesn't retest a first install, so run a clean test before a release.
+  Update the sandbox left open by -KeepOpen or -HandsOn: new zip via setup.cmd -NoWizard (update),
+  then checks again, signed-in ones too if a login was typed. Skips first-install checks.
 .PARAMETER Uninstall
-  After all the checks, run the uninstaller and check nothing is left. Only for a clean run
-  (not -Reuse); the sandbox can't be reused afterwards.
+  After the checks, run the uninstaller and check nothing is left. Clean runs only (not -Reuse).
 #>
 param(
     [string]$Zip,
@@ -50,13 +43,13 @@ if ($Reuse -and $HandsOn) { throw "-Reuse uses the login already typed into the 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $version = ((Select-String -Path (Join-Path $repo 'wacbooker\__init__.py') -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value)
-$current = Join-Path $repo '.sandbox\current.json'   # the sandbox this script left open, if any
+$current = Join-Path $repo '.sandbox\current.json'   # record of the sandbox left open, if any
 $stamp = Get-Date -Format yyyyMMdd-HHmmss
 if ($Reuse) {
     if (-not (Test-Path $current)) { throw "No open sandbox to reuse. Run once with -KeepOpen or -HandsOn first." }
     $cur = Get-Content $current -Raw | ConvertFrom-Json
     $run, $inDir = $cur.run, $cur.inDir
-    $outDir = Join-Path $cur.outDir "update-$stamp"   # the sandbox sees C:\wacb\out\update-<time>
+    $outDir = Join-Path $cur.outDir "update-$stamp"   # seen in the sandbox as C:\wacb\out\update-<time>
     $KeepOpen = $true
 } else {
     $run = Join-Path $repo ".sandbox\$stamp"
@@ -92,15 +85,13 @@ if ($Zip) {
     Copy-Item $Zip $inDir
     if ((Split-Path $Zip -Leaf) -match 'wac-court-booker-(.+)\.zip') { $version = $Matches[1] }
 } else {
-    # Every tracked or new (not ignored) file, as the release zip lays them out.
+    # Tracked or new non-ignored files, minus export-ignore (as in a release zip).
     $name = "wac-court-booker-$version"
     $stage = Join-Path $run "stage\$name"
     Push-Location $repo
     try {
-        # Every tracked or new file, minus what .gitattributes keeps out of a release
-        # (export-ignore), so this zip has exactly what a release zip has.
         $all = @(git ls-files --cached --others --exclude-standard | Where-Object { Test-Path $_ -PathType Leaf })
-        # Paths as arguments: piped into --stdin, PowerShell adds a CR to each and none match.
+        # Paths passed as arguments; piping them adds a CR to each, so none match.
         $ignored = @(git check-attr export-ignore -- @all | Where-Object { $_ -match ': export-ignore: set$' } |
             ForEach-Object { $_ -replace ': export-ignore: set$', '' })
         $files = $all | Where-Object { $ignored -notcontains $_ }
@@ -120,8 +111,7 @@ if ($Reuse) { Set-Content (Join-Path $inDir 'update.txt') "update-$stamp" }
 if ($Uninstall -and $Reuse) { Write-Warning "-Uninstall is ignored with -Reuse: the sandbox can't be reused after an uninstall." }
 elseif ($Uninstall) { New-Item -ItemType File (Join-Path $inDir 'uninstall.flag') | Out-Null }
 foreach ($f in 'inside.cmd', 'inside.ps1', 'make_booking.py', 'cleanup_old.py') { Copy-Item (Join-Path $PSScriptRoot $f) $inDir }
-# The unit tests aren't in a release zip, so they go in separately (with pyproject.toml,
-# which the version test reads from the folder above tests).
+# Unit tests are not in the zip: copied as dev\tests with pyproject.toml (the version test reads it).
 $devDir = Join-Path $inDir 'dev'
 Remove-Item -Recurse -Force $devDir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $devDir | Out-Null

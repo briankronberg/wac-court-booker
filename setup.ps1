@@ -1,30 +1,23 @@
 <#
 .SYNOPSIS
-  Installs WAC Court Booker for the current Windows user (run via setup.cmd).
+  Installs or updates WAC Court Booker for the current Windows user (run via setup.cmd).
 
 .DESCRIPTION
-  1. Finds Python 3.11+. If it's missing, installs Python 3.13 with winget, or on a PC
-     without winget the official Python 3.14 installer from python.org (checked).
-  2. Creates a private Python environment in %LOCALAPPDATA%\WAC Court Booker\venv
-     and installs the app into it.
-  3. Downloads the app's own Chromium (Playwright, headless shell).
-  4. Registers the toast sender name and adds a Start-menu shortcut.
-  5. Re-saves the scheduled tasks, so new start times apply right away.
-  6. Starts the setup wizard (unless -NoWizard).
-
-  Run it again any time to update the app from this folder; bookings and
-  logins are kept.
+  Finds Python 3.11+, else installs 3.13 (winget) or 3.14 (python.org, SHA-256 and
+  signature checked). Creates the venv in %LOCALAPPDATA%\WAC Court Booker\venv and installs
+  the app. Downloads the app's Chromium. Registers the toast name, Start-menu shortcut and
+  uninstall entry, and re-saves the scheduled tasks. Starts the wizard unless -NoWizard.
+  Re-run to update; bookings and logins are kept.
 
 .PARAMETER NoWizard
   Install only; don't start the wizard.
 .PARAMETER Dev
-  Install the app from this folder in editable mode (for development).
+  Editable install from this folder.
 .PARAMETER AppHome
-  Install somewhere other than %LOCALAPPDATA%\WAC Court Booker.
+  Install folder, instead of %LOCALAPPDATA%\WAC Court Booker.
 .PARAMETER DesktopShortcut
-  Auto (default): a first install puts a shortcut on the desktop; an update refreshes it
-  if it's there and leaves it gone if it was deleted. Yes: make it (again) now. No: no
-  desktop shortcut, and updates don't make one.
+  Auto (default): first install adds a desktop shortcut; updates refresh it only if present.
+  Yes: create it now. No: no shortcut, updates don't add one. 'Ask' is an alias for Auto.
 #>
 param(
     [switch]$NoWizard,
@@ -56,7 +49,7 @@ function Find-Python {
             } catch { }
         }
     }
-    # Standard per-user installs, in case the py launcher isn't on PATH yet.
+    # Per-user and machine-wide install folders, checked when py is not on PATH.
     foreach ($v in '314', '313', '312', '311') {
         foreach ($root in @((Join-Path $env:LOCALAPPDATA 'Programs\Python'), $env:ProgramFiles)) {
             $exe = Join-Path $root "Python$v\python.exe"
@@ -67,8 +60,7 @@ function Find-Python {
 }
 
 function Install-PythonFromPythonOrg {
-    # The official installer, for the current user only (no admin). Pinned and checked:
-    # the SHA-256 below is of the PSF-signed file, and the signature is checked too.
+    # python.org installer, current user, no admin. Checks: pinned SHA-256, PSF Authenticode signature.
     $version = '3.14.10'
     $builds = @{
         'amd64' = '92480239264744FE0386A1BD8275786FEFA126E3129E56A68E22B52C73329965'
@@ -87,9 +79,8 @@ function Install-PythonFromPythonOrg {
         if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Python Software Foundation') {
             throw "the Python download isn't signed by the Python Software Foundation"
         }
-        # /passive shows the installer's progress bar (it can take several minutes) but
-        # asks nothing. Only the parts the app needs: core, exe, lib (has venv and
-        # ensurepip) and the py launcher; no docs, Tcl/Tk, headers, tests or shortcuts.
+        # /passive: progress bar, no prompts. Features: core, exe, lib (venv, ensurepip), launcher.
+        # Excluded: docs, Tcl/Tk, dev headers, test, pip, debug, symbols, shortcuts.
         Write-Host "Installing Python $version. A Python progress window shows while it works."
         $p = Start-Process $exe -Wait -PassThru -ArgumentList @(
             '/passive', 'InstallAllUsers=0', 'PrependPath=1', 'Include_launcher=1',
@@ -109,7 +100,7 @@ function Update-PathFromRegistry {
 }
 
 function Note-Install($key, $value) {
-    # install.json: what setup installed, for the uninstall. Merged: the app writes to it too.
+    # Records in install.json what setup installed. Sets key only if absent; the app also writes this file.
     $f = Join-Path $app 'install.json'
     $rec = @{}
     if (Test-Path $f) { try { $rec = Get-Content $f -Raw | ConvertFrom-Json -AsHashtable } catch { $rec = @{} } }
@@ -151,14 +142,13 @@ try {
     Step "App environment"
     $venv = Join-Path $app 'venv'
     $vpy = Join-Path $venv 'Scripts\python.exe'
-    # An update can't replace the app's files while the app runs (the menu, or a booking).
-    # Never stop it: ask, and carry on by itself once it's closed.
+    # Replacing app files needs the app closed. Waits for it to close; never stops it.
     $venvDir = (Join-Path $venv '') -replace '\\$', ''
     function Get-AppProcess {
         @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
             $_.Path -and $_.Path.StartsWith($venvDir + '\', [StringComparison]::OrdinalIgnoreCase) })
     }
-    # The app's page server stops by itself when asked (unless a check is running).
+    # Asks the page server to quit (port and token from web.json).
     $webInfo = Join-Path $app 'web.json'
     if ((Get-AppProcess).Count -and (Test-Path $webInfo)) {
         try {
@@ -212,7 +202,7 @@ try {
     Save-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'WAC Court Booker.lnk')
     Write-Host "Start-menu shortcut: WAC Court Booker"
 
-    # The uninstaller lives in the app folder; Settings > Apps runs it.
+    # Copies the uninstaller into the app folder (the Settings > Apps entry runs it).
     foreach ($f in 'uninstall.ps1', 'uninstall.cmd') {
         if (Test-Path (Join-Path $src $f)) { Copy-Item (Join-Path $src $f) (Join-Path $app $f) -Force }
     }
@@ -228,8 +218,7 @@ try {
     }
     Write-Host "Uninstall: Settings > Apps > WAC Court Booker"
 
-    # Desktop shortcut: always on a first install. Updates refresh it if it's there,
-    # and don't bring it back if it was deleted. 'Ask' is the old name for Auto.
+    # Desktop shortcut: first install creates it. Updates refresh it if present, never recreate it. 'Ask' = Auto.
     $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'WAC Court Booker.lnk'
     $choiceFile = Join-Path $app 'desktop-shortcut.txt'
     $want = $DesktopShortcut
@@ -246,8 +235,7 @@ try {
         Write-Host "Desktop shortcut: WAC Court Booker"
     }
 
-    # Re-save the scheduled tasks, so a new version's start times and triggers apply now
-    # rather than at the next settings save. A failure here doesn't stop the install.
+    # Re-saves scheduled tasks so new start times apply now. Failure is not fatal.
     Step "Scheduled tasks"
     $rargs = @('-I', '-m', 'wacbooker')
     if ($AppHome) { $rargs += @('--home', $app) }
@@ -258,7 +246,7 @@ try {
     Write-Host "`nInstalled WAC Court Booker $ver." -ForegroundColor Green
 
     if (-not $NoWizard) {
-        # Open the app's page: on a first install it starts with the welcome steps.
+        # Opens the app page (a first install starts at the welcome steps).
         $wargs = @()
         if ($AppHome) { $wargs += @('--home', "`"$app`"") }
         $web = Join-Path $venv 'Scripts\wac-booker-web.exe'

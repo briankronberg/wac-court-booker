@@ -94,8 +94,8 @@ let SHOWN = null, TOKEN = "", day = "", mineStart = null, mineLen = 0, login = "
 
 function isoOf(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function dateOf(iso) { return new Date(iso + "T12:00:00"); }
-// Read what the main window asked for. A second "See Available Courts" only changes the
-// hash of this same window, so the page reads it again on hashchange.
+// Reads the request in the URL hash: t (token), d (date), s and n (start and length, minutes), l (login).
+// Returns false if the hash has no parameters. Called again on hashchange.
 function readHash() {
   const P = new URLSearchParams(location.hash.slice(1));
   if (!P.toString()) return false;
@@ -166,7 +166,7 @@ function draw(data) {
   if (mineRow) mineRow.scrollIntoView({ block: "center" }); else window.scrollTo(0, 0);
 }
 
-// Pressing an open court sends that date, time and court to the booking form.
+// Sends the date, time (minutes) and court of an open court to the opener's booking form.
 function pick(court, m) {
   let ok = false;
   try {
@@ -178,8 +178,7 @@ function pick(court, m) {
   toast(ok ? `Sent ${fmtTime(m)} on court ${court} to your booking form.` : "Open the booking form in WAC Court Booker first.");
 }
 
-// The club shows a booker only as "Smi, A.". You know who that is: say it once and the
-// app shows their name on all their bookings from then on (kept on this PC only).
+// The club shows a booker as "Smi, A."; a name set here is shown on that booker's bookings (kept on this PC only).
 async function namePlayer(c, m) {
   const [id, club] = SHOWN.hosts[c][m];
   const name = window.prompt(`The club shows this booker as "${club}". Who is it? Type their first and last name.

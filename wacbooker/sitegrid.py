@@ -17,20 +17,21 @@ class GridMixin:
 
     # ---------------------------------------------------------------- grid
     async def load_grid(self, svc: str, date: str, length: int, start: int | None) -> list[dict]:
-        """Open the grid and bring `start` into view. Returns the open slots
-        shown (deduplicated), each with its court number."""
+        """Open the grid for svc and date (m/d/Y) with slots of `length` min, bringing `start`
+        (minutes; None: default view) into view. Returns the open slots shown, deduplicated,
+        each with its 'court'."""
         await self.goto(GRID_URL.format(svc=svc, d=date, du=length), timeout=90)
         await self.wait_for("document.querySelectorAll('a[key=B_ADD_TO_CART]').length > 0 || "
                             "/not available/i.test(document.body ? document.body.innerText : '')", 30)
-        # Courts 8-10 aren't selected when the page opens: always search once with
-        # every court selected (and again if `start` still isn't in view).
+        # Courts 8-10 are unselected on open: search with all courts selected, again if
+        # `start` isn't in view.
         all_courts = bool(await self.js(JS_ALL_COURTS))
         if start is not None or not all_courts:
             for _ in range(2):
                 slots = await self.js(JS_SLOTS) or []
                 sts = [s["st"] for s in slots]
-                # The list shows 15 rows a page, sorted by time: every court at
-                # `start` is on this page only if a later start time shows too.
+                # The list shows 15 rows sorted by time: all courts at `start` are listed
+                # only if a later start is listed too.
                 if all_courts and (start is None or (sts and min(sts) <= start < max(sts))):
                     break
                 picked = await self.js(JS_TOD_SEARCH, start)
@@ -38,8 +39,7 @@ class GridMixin:
                 if picked in (None, "none"):
                     break
                 if not sts:
-                    # Nothing listed before the search (courts 2-6 all taken), so there
-                    # are no old rows to watch disappear: wait for new rows or a message.
+                    # No rows before the search: wait for new rows or a message.
                     await self.wait_for("document.querySelectorAll('a[key=B_ADD_TO_CART]').length > 0 || "
                                         "/not available/i.test(document.body ? document.body.innerText : '')", 10)
                 end = time.time() + 45
@@ -79,7 +79,7 @@ class GridMixin:
         return result
 
     async def list_open(self, date: str, length: int, play: str) -> list[Slot]:
-        """Open slots in each service's default view (the earliest times of the day)."""
+        """Open slots of `length` min in each service's default view (earliest starts of the day)."""
         out: list[Slot] = []
         for _, svc in SERVICES[play]:
             for s in await self.load_grid(svc, date, length, None):
@@ -88,8 +88,8 @@ class GridMixin:
         return out
 
     async def find_machine(self, date: str, start: int, lengths: list[int], which: str) -> dict[int, dict[int, Slot]]:
-        """Ball machine slots from the web service: for each length, each court that takes a
-        machine and is free, with the machine to use (the Genie first for 'either')."""
+        """Ball machine slots at `start`: {length: {court: Slot}} for each MACHINE_COURTS court
+        that is free with a free machine. which: 'genie', 'regular' or 'either' (Genie tried first)."""
         avail = await self.day_availability(date, machines=True)
         order = ["genie", "regular"] if which == "either" else [which]
         result: dict[int, dict[int, Slot]] = {}
@@ -106,8 +106,8 @@ class GridMixin:
         return result
 
     async def stage_machine(self, slot: Slot) -> None:
-        """Put a ball machine slot on the participants page, as the club page's Continue
-        does: SetScheduleInformation, then AddFamilyMembersScheduler.aspx."""
+        """Stage a ball machine slot: SetScheduleInformation call, then open the participants page.
+        Raises SiteError with kind 'taken' if the slot isn't free."""
         key = PROVIDER_TO_MACHINE[slot.provider]
         name, guid, sid = next(s for s in MACHINES[key]["services"] if s[1] == slot.service)
         info = {"ScheduleDate": slot.date, "Duration": slot.length, "Resource": RESOURCE_NAMES[slot.court],
@@ -132,9 +132,8 @@ class GridMixin:
 
     # ---------------------------------------------------------------- web service (read-only)
     async def api(self, method: str, payload: dict, timeout: float = 60, strict: bool = False):
-        """Call the club's scheduler web service with this sign-in. Returns its Value.
-        Signs in again once if the session has run out. With strict, a message from the
-        club counts as a refusal (the club page shows it and stops), as for SetScheduleInformation."""
+        """POST to the scheduler web service; returns its d.Value. Signs in again once if the
+        session expired. strict: a non-empty d.Message raises SiteError."""
         for attempt in (1, 2):
             if "spectrumng" not in (await self.url()).lower():
                 await self.goto(HOME_URL, timeout=60)
@@ -157,12 +156,11 @@ class GridMixin:
         raise SiteError("the club's web service didn't answer")
 
     async def day_availability(self, date: str, svc: str | None = None, machines: bool = False) -> dict:
-        """Every court's free minutes on `date` (m/d/Y), as the court sheet works them out:
-        court free AND the service offered then AND the club open. With `machines`, also
-        each ball machine's free minutes (its own service, any Prime Time variant, and
-        the club's hours). Booked times come back too, each with the club's short form of
-        the host's name ("Lee, P.": up to 3 letters of the last name and the first initial)
-        and the host's club id."""
+        """Returns {courts: {court: [bool]*1440}, booked: {court: [(from, to, host, host_id)]},
+        machines: {key: [bool]*1440}} for date (m/d/Y); index = minute after midnight.
+        A minute is free when the court is free, svc (default: 1 Doubles) is offered and the club
+        is open. machines=True fills machines: provider free, any of the machine's services
+        offered, club open. host: up to 3 letters of the last name and the first initial ("Lee, P.")."""
         svc = svc or SERVICES["doubles"][0][1]
         site_day = minutes(await self.api("GetSiteAvailability", {"siteId": SITE_ID, "selectedDate": date}))
         svc_day = minutes(await self.api("GetServiceAvailability", {"serviceUniqueId": svc, "selectedDate": date}))

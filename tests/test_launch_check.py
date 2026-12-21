@@ -1,10 +1,4 @@
-"""Signed-out tasks are only kept when Windows can actually start one.
-
-On 12/5 every "Password" (signed-out) task on the owner's PC was registered fine but
-never launched: Credential Guard with a Microsoft account blocks the stored-password
-logon at run time, and Task Scheduler leaves the task at 0x41303 "has not yet run".
-Registering succeeds either way, so sync() must start a real test task to know.
-"""
+"""Signed-out ("Password") tasks are kept only if a test task launches; sync() runs that check."""
 import json
 
 from wacbooker import config, scheduler
@@ -55,7 +49,7 @@ def test_signed_in_mode_skips_the_launch_check(monkeypatch):
 
 
 def test_launch_check_reads_the_selftest_result(monkeypatch, tmp_path):
-    """launch_check passes only if the task ran AND reached every saved club password."""
+    """launch_check passes only if the task ran and every saved password is reachable."""
     out = tmp_path / "launch-check.json"
 
     def fake_ps(script, stdin="", timeout=120):

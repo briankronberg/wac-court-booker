@@ -18,7 +18,7 @@ class FakeConn:
 
     def request(self, *a, **k):
         self.t[0] += self.rtt / 2
-        self.stamp = self.t[0] + self.skew   # the server stamps the answer halfway
+        self.stamp = self.t[0] + self.skew   # server stamps at the round-trip midpoint
         self.t[0] += self.rtt / 2
 
     def getresponse(self):
@@ -68,7 +68,7 @@ def test_real_clock_resync_moves_once():
     asyncio.run(rc.resync(lines.append))
     assert rc.now() - before == pytest.approx(2.0, abs=0.2)
     asyncio.run(rc.resync(lines.append))
-    assert len(calls) == 1            # a second call right after does nothing
+    assert len(calls) == 1            # second resync: no new measurement
     assert "club clock" in lines[0]
 
 
@@ -106,11 +106,11 @@ def test_engine_resyncs_before_the_window():
 def test_late_start_still_books_whats_open():
     occ = occurrence()
     W = occ.window.timestamp()
-    clk = FakeClock(W + 10 * 60)          # the PC woke 10 minutes after the window
+    clk = FakeClock(W + 10 * 60)          # start 10 min after the window
     site = FakeSite(clk, W, gate_s=0)
     res = asyncio.run(Engine(booking(), occ, site, clk).run())
     assert res.booked
-    # presses start from now, one a second: no burst of catch-up presses
+    # presses begin at start time; no catch-up burst
     assert site.press_times[0] > 10 * 60
 
 

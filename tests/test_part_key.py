@@ -5,7 +5,7 @@ from wacbooker.config import PartKey
 
 
 def test_names_on_disk_and_in_task_scheduler_dont_change():
-    # results.jsonl, --part and existing scheduled tasks all carry these.
+    # Persisted names: results.jsonl, --part, scheduler task names.
     assert [k.value for k in PartKey] == ["main", "prime", "next", "blocker"]
     assert json.dumps({"part": PartKey.GUARD}) == '{"part": "blocker"}'
     names = [scheduler.task_name("Sat singles", k) for k in PartKey]

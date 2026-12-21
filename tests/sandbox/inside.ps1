@@ -1,8 +1,7 @@
-﻿# Test driver that runs inside Windows Sandbox, a clean throwaway Windows.
-# Windows PowerShell 5.1 syntax on purpose: that's the only PowerShell a clean PC has.
-# Installs the release zip the way a new user would and checks each step. Nothing here
-# signs in to the club site: the only login has no password, so no court can be booked.
-# Results go to C:\wacb\out (mapped to the host): progress.log, report.json, done.json, logs.
+﻿# Test driver for Windows Sandbox (clean Windows). Windows PowerShell 5.1 syntax (the only PowerShell on a clean PC).
+# Installs the release zip via setup.cmd and checks each step. Default mode never signs in to the club site
+# (the test login has no password, so no court can be booked).
+# Output in C:\wacb\out (mapped to host): progress.log, report.json, done.json, logs.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $in = 'C:\wacb\in'
@@ -11,12 +10,11 @@ $app = Join-Path $env:LOCALAPPDATA 'WAC Court Booker'
 $exe = Join-Path $app 'venv\Scripts\wac-booker.exe'
 $vpy = Join-Path $app 'venv\Scripts\python.exe'
 $expected = (Get-Content (Join-Path $in 'expected-version.txt') -Raw).Trim()
-# Hands-on mode: a person answers the setup wizard (types the club login), then the
-# signed-in checks run. They're all read-only: sign-in, buddy list, clock and a dry run.
+# interactive.txt present: a person completes the wizard (club login), then read-only signed-in checks
+# (sign-in, buddies, clock, dry run).
 $interactive = Test-Path (Join-Path $in 'interactive.txt')
-# Update mode (-Reuse on the host): this sandbox already ran a test and is still open.
-# Install the new zip over it with setup.cmd, as a user updating would, then check again.
-# Results go to a subfolder named in update.txt.
+# update.txt present (host -Reuse): run setup.cmd over the existing install as an update, then check again.
+# Results go to the subfolder named in update.txt.
 $updateFile = Join-Path $in 'update.txt'
 $update = Test-Path $updateFile
 if ($update) {
@@ -25,8 +23,7 @@ if ($update) {
     New-Item -ItemType Directory -Force $out | Out-Null
 }
 $results = New-Object System.Collections.ArrayList
-# Windows PowerShell 5.1 otherwise puts a byte-order mark in front of text piped to a
-# program, so the menu would read "﻿1" instead of the typed "1".
+# UTF-8 without BOM for piped input, so menu answers arrive unchanged.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::InputEncoding = $OutputEncoding
 
@@ -49,16 +46,13 @@ function Run-Native($file, [string[]]$argv, $logName, $stdin = $null) {
     return @{ code = $code; text = ($o -join "`n") }
 }
 function Run-Setup($logName, [switch]$Wizard, [string]$Extra = '') {
-    # Like a double-click: setup's own window, visible in the sandbox. Unattended, stdin
-    # is empty so a 'pause' after a failure can't hang the test. With -Wizard (hands-on
-    # mode) it's exactly a double-click: the person at the sandbox answers the wizard, and
-    # READY goes to the progress log once the wizard is up. setup.ps1 keeps a transcript in
-    # logs\setup.log; the part of this run is copied out as $logName.
+    # Runs setup like a double-click (visible window). Unattended: stdin from nul, so a 'pause' can't hang.
+    # -Wizard: READY goes to progress.log once the wizard is up. Copies this run's part of logs\setup.log
+    # to $logName. Returns the exit code, or -1 on timeout.
     $log = Join-Path $app 'logs\setup.log'
     $before = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
     if ($Wizard) {
-        # Setup ends by opening the app's page, which starts with the welcome steps. Wait
-        # there until the person has added a club login (it lands in bookings.yaml).
+        # Waits for setup to exit (30 min max), then for a username: line in bookings.yaml (120 min max).
         $p = Start-Process cmd.exe -ArgumentList "/c `"`"$setupCmd`"`"" -PassThru -WindowStyle Normal
         $timedOut = -not $p.WaitForExit(30 * 60 * 1000)
         if (-not $timedOut) {
@@ -96,8 +90,7 @@ try {
     if ($update) { Log "update of an earlier install ($hasText)" }
     else { Rec 'clean PC' (-not ($has.pwsh -or $has.py)) $hasText }
 
-    # 1. Download and unzip, with the "from the internet" mark Explorer leaves on each file.
-    #    An update unzips into a fresh folder, like a new download would.
+    # 1. Unzip the release zip; add Zone.Identifier (internet mark) to each file. Update: fresh Downloads subfolder.
     $dl = Join-Path $env:USERPROFILE 'Downloads'
     if ($update) { $dl = Join-Path $dl ("update-" + (Get-Date -Format yyyyMMdd-HHmmss)) }
     New-Item -ItemType Directory -Force $dl | Out-Null
@@ -141,10 +134,8 @@ try {
     Rec 'selftest: toast' ($st.toast_shown -eq $true) "toast_shown=$($st.toast_shown)"
     Rec 'selftest: app folder' ($st.home_writable -eq $true -and $st.log_file -eq $true) "home_writable=$($st.home_writable) log_file=$($st.log_file) wake_timers=$($st.wake_timers)"
 
-    # 4b. Signed-in checks, read-only, with the login a person typed into the wizard: in
-    #     hands-on mode, or in update mode when an earlier hands-on run left one here.
-    # Earlier versions of this test put their login and bookings in the person's own app
-    # folder. Take them out (and their tasks), so only what the person added remains.
+    # 4b. Signed-in read-only checks: login typed into the wizard (hands-on), or an update run that finds one.
+    # Remove the test login, bookings and tasks that earlier runs left in the app folder.
     $clean = Run-Native $vpy @((Join-Path $in 'cleanup_old.py')) 'cleanup.txt'
     if ($clean.text -match 'removed') {
         Run-Native $exe @('rebuild-tasks') 'cleanup-rebuild-tasks.txt' | Out-Null
@@ -169,18 +160,15 @@ try {
         Rec 'clock' ($r.code -eq 0) ($r.text.Trim() -split "`n" | Select-Object -Last 1)
     }
 
-    # 5. Test bookings, checked and scheduled. They live in a scratch app folder with
-    #    their own task folder, never in the app folder the person uses, so the menu
-    #    only ever shows the logins and bookings they added themselves:
+    # 5. Test bookings go to scratch folder C:\wacb-test-home (task folder \WAC Court Booker\Test\), never the app folder:
     #    - login "test-no-password" (no password) with booking "Sandbox check";
-    #    - with a signed-in login, a PAUSED booking "Sandbox dry run" on it, for the dry run
-    #      (same username, so its password comes from Credential Manager as usual).
+    #    - with a signed-in login, paused booking "Sandbox dry run" on it (same username; password from Credential Manager).
     $realConfig = Join-Path $app 'bookings.yaml'
     $realBefore = if (Test-Path $realConfig) { (Get-FileHash $realConfig).Hash } else { '' }
     $scratch = 'C:\wacb-test-home'
     New-Item -ItemType Directory -Force $scratch | Out-Null
     if (-not (Test-Path (Join-Path $scratch 'browsers'))) {
-        cmd.exe /c "mklink /J `"$scratch\browsers`" `"$app\browsers`"" | Out-Null   # the same app browser
+        cmd.exe /c "mklink /J `"$scratch\browsers`" `"$app\browsers`"" | Out-Null   # junction to the app browser
     }
     $env:WACB_HOME = $scratch
     $env:WACB_TASK_FOLDER = '\WAC Court Booker\Test\'
@@ -203,8 +191,7 @@ try {
     Rec 'rebuild-tasks' ($r.code -eq 0 -and $tasks.Count -eq 1 -and $dryOff) "exit $($r.code), tasks: $((($all | ForEach-Object { "$($_.TaskName) [$($_.State)]" })) -join ', ')"
     Run-Native $exe @('tasks') 'tasks.txt' | Out-Null
 
-    # 6. Task Scheduler starts the booking the way it would on the day. With no password
-    #    it must stop with a plain "Not booked" result before touching the club site.
+    # 6. Task Scheduler runs the booking. No password: status not_booked, no club site contact.
     $resultsFile = Join-Path $scratch 'results.jsonl'
     if ($tasks.Count -ge 1) {
         $n0 = if (Test-Path $resultsFile) { @(Get-Content $resultsFile).Count } else { 0 }
@@ -218,12 +205,11 @@ try {
         Rec 'scheduled run (no password)' $ok "result=$(if ($last) { $last | ConvertTo-Json -Compress } else { 'none' }) LastTaskResult=$($info.LastTaskResult)"
     } else { Rec 'scheduled run (no password)' $false 'no task to start' }
 
-    # 7. The menu, driven by typed answers: show bookings, Enter, quit.
+    # 7. Menu: typed answers "1", Enter, "0".
     $r = Run-Native $exe @('menu') 'menu.txt' "1`r`n`r`n0`r`n"
     Rec 'menu (show bookings, quit)' ($r.code -eq 0 -and $r.text -match 'Sandbox check') "exit $($r.code)"
 
-    # 7a. The app's page: the server starts, serves the page, refuses a request without
-    #     its token, lists the booking, then stops when asked (as setup asks it to).
+    # 7a. Page server: serves / and /calendar, refuses /api/state without token, lists bookings, stops on /api/quit.
     $webOut = Join-Path $out 'web-server.txt'
     $wp = Start-Process $exe -ArgumentList 'web', '--no-open' -PassThru -WindowStyle Hidden -RedirectStandardOutput $webOut
     $url = $null
@@ -248,13 +234,13 @@ try {
     Rec 'app page (web server)' $webOk $detail
     Remove-Item Env:\WACB_HOME, Env:\WACB_TASK_FOLDER
 
-    # 7b. None of that touched the person's own app folder or tasks.
+    # 7b. Real app folder (bookings.yaml, tasks) unchanged by the tests.
     $realAfter = if (Test-Path $realConfig) { (Get-FileHash $realConfig).Hash } else { '' }
     $stray = @(Get-ScheduledTask -TaskPath '\WAC Court Booker\' -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'Booking - Sandbox*' })
     $leak = if (Test-Path $realConfig) { (Get-Content $realConfig -Raw) -match 'test-no-password|nickname: sandbox|Sandbox check|Sandbox dry run' } else { $false }
     Rec 'own app folder untouched by tests' ($realBefore -eq $realAfter -and -not $leak -and -not $stray.Count) "bookings.yaml unchanged=$($realBefore -eq $realAfter), test entries in it=$leak, test tasks in the real folder=$($stray.Count)"
 
-    # 8. Running setup again updates in place and keeps the bookings.
+    # 8. Second setup run: update in place, bookings.yaml kept.
     $code = Run-Setup 'setup-console-2.txt'
     $kept = ((Test-Path $realConfig) -and (Get-FileHash $realConfig).Hash -eq $realAfter) -or (-not $realAfter)
     Rec 'setup.cmd again (update)' ($code -eq 0 -and $kept) "exit $code, bookings.yaml kept=$kept"
@@ -263,37 +249,34 @@ try {
     $target = if ($startSc) { $startSc.TargetPath } else { '' }
     $sIcon = if ($startSc) { $startSc.IconLocation } else { '' }
     Rec 'Start-menu shortcut opens the page' ($target -eq (Join-Path (Split-Path $exe) 'wac-booker-web.exe') -and $sIcon -like '*\wacbooker\web\app.ico,0') "target=$target icon=$sIcon"
-    # A first install always puts one on the desktop too, and the update keeps it.
+    # Desktop shortcut: created on first install, kept on update.
     $deskLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'WAC Court Booker.lnk'
     $deskSc = if (Test-Path $deskLnk) { (New-Object -ComObject WScript.Shell).CreateShortcut($deskLnk) } else { $null }
     $dTarget = if ($deskSc) { $deskSc.TargetPath } else { '' }
     $dIcon = if ($deskSc) { $deskSc.IconLocation } else { '' }
     Rec 'desktop shortcut opens the page' ($dTarget -eq (Join-Path (Split-Path $exe) 'wac-booker-web.exe') -and $dIcon -like '*\wacbooker\web\app.ico,0') "target=$dTarget icon=$dIcon"
 
-    # 9. The offline unit tests, on this Python.
+    # 9. Offline unit tests (pytest) on the app venv.
     Run-Native $vpy @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', 'pytest') 'pip-pytest.txt' | Out-Null
-    # The tests aren't in the release zip; the host puts them (and pyproject.toml) in in\dev.
+    # Tests are not in the zip: the host puts them and pyproject.toml in in\dev.
     Push-Location (Join-Path $in 'dev')
-    $env:PYTHONDONTWRITEBYTECODE = '1'   # in\ is read-only here
+    $env:PYTHONDONTWRITEBYTECODE = '1'   # in\ is read-only
     $r = Run-Native $vpy @('-m', 'pytest', '-q', '-p', 'no:cacheprovider', "--junitxml=$(Join-Path $out 'pytest.xml')", 'tests') 'pytest.txt'
     Remove-Item Env:\PYTHONDONTWRITEBYTECODE
     Pop-Location
     $summary = ($r.text -split "`n" | Where-Object { $_ -match 'passed|failed|error' } | Select-Object -Last 1)
     Rec 'unit tests' ($r.code -eq 0) "$summary"
 
-    # 10. Uninstall, only when the host asked for it (-Uninstall makes uninstall.flag in $in).
-    #     Seed what it must remove, run it unattended as Settings > Apps does, then check
-    #     that nothing is left.
+    # 10. Uninstall, if uninstall.flag is in $in (host -Uninstall creates it): seed what it removes,
+    #     run uninstall.cmd -Yes, check nothing is left.
     if (Test-Path (Join-Path $in 'uninstall.flag')) {
-        # $app is about to be deleted, so keep its logs and results here first.
+        # Copy logs and results out before $app is deleted.
         foreach ($f in 'logs\wac-booker.log', 'results.jsonl', 'bookings.yaml') {
             Copy-Item (Join-Path $app $f) $out -ErrorAction SilentlyContinue
         }
 
-        # Two saved passwords, stored by the app's own Python in Credential Manager, and
-        # wake timers turned on by the app (its setting before is recorded for the check).
+        # Seed two saved passwords. Wake timers: off, then on via the app; uninstall must restore off.
         Run-Native $vpy @('-I', '-c', "import keyring; keyring.set_password('WAC Court Booker','sandbox-user','not-a-real-password'); keyring.set_password('WAC Court Booker email','me@example.com','not-a-real-password')") 'seed-creds.txt' | Out-Null
-        # Wake timers off first, so the app's change and the restore are both real.
         powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
         powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0 | Out-Null
         powercfg /setactive SCHEME_CURRENT | Out-Null

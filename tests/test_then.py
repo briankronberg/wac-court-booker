@@ -1,5 +1,5 @@
-"""Back-to-back: `then` adds a second session right after the first — one more reservation,
-one more task, the first part's court first, and it still books if the first part failed."""
+"""`then`: second session right after the first. Adds one reservation and one task; the
+first part's court is tried first; books even if the first part failed."""
 import asyncio
 from datetime import date, datetime, timedelta
 
@@ -10,7 +10,7 @@ from wacbooker import partrun
 from wacbooker import session
 from wacbooker import clubtime, config, runner, scheduler, web
 from fakes import FakeClock, FakeSite
-from test_web import add_login, call, srv  # noqa: F401  (fixture)
+from test_web import add_login, call, srv  # noqa: F401
 from test_web import booking as form_booking
 
 
@@ -45,7 +45,7 @@ def test_then_field():
 
 
 def test_parts_span_reservations():
-    b = booking(then=30)  # Friday 3:00–4:30 PM, second session 4:30–5:00 PM
+    b = booking(then=30)  # Fri 3:00-4:30 PM main; second 4:30-5:00 PM
     assert [(p.key, p.time, p.length, p.prime) for p in b.parts] == [("main", 900, 90, False), ("next", 990, 30, False)]
     assert b.for_part("next").time == 990 and b.for_part("next").length == 30
     assert b.span_end == 1020 and b.reservations == 2
@@ -54,25 +54,25 @@ def test_parts_span_reservations():
 
 
 def test_next_prime_when_inside_prime_time():
-    b = booking(time="9:00 AM", length=60, then=30)  # 9:00–10:00 AM prime; second session 10:00–10:30 AM prime
+    b = booking(time="9:00 AM", length=60, then=30)  # main 9:00-10:00 AM Prime; second 10:00-10:30 AM Prime
     assert [(p.key, p.prime) for p in b.parts] == [("main", True), ("next", True)]
     assert b.part("next").lead == timedelta(hours=24)
-    b2 = booking(time="10:00 AM", length=30, then=30)  # main prime; second session 10:30–11:00 AM regular
+    b2 = booking(time="10:00 AM", length=30, then=30)  # main Prime; second 10:30-11:00 AM regular
     assert [(p.key, p.prime) for p in b2.parts] == [("main", True), ("next", False)]
 
 
 def test_then_refuses_prime_edges():
-    # the first session runs into Prime Time (Tuesday evening prime is 5:00–8:00 PM)
+    # main runs into Prime Time (Tue evening Prime: 5:00-8:00 PM)
     errs = []
     b = config.parse_booking({"name": "b", "login": "me", "play": "singles", "partners": ["Pat Lee"],
                               "day": "Tuesday", "time": "4:30 PM", "length": 60, "courts": [5, "any"], "then": 30}, 1, errs)
     assert b is None and any("first session" in e and "Prime Time" in e for e in errs), errs
-    # the second session would run into Prime Time (first 7:00–7:30 PM, second 7:30–8:30 PM)
+    # second runs into Prime Time (main 7:00-7:30 PM, second 7:30-8:30 PM)
     errs = []
     b = config.parse_booking({"name": "b", "login": "me", "play": "singles", "partners": ["Pat Lee"],
                               "day": "Tuesday", "time": "7:00 PM", "length": 30, "courts": [5, "any"], "then": 60}, 1, errs)
     assert b is None and any("second session" in e and "Prime Time" in e for e in errs), errs
-    # a ball machine crossing an edge is refused the same way
+    # ball machine crossing a Prime Time edge: refused
     errs = []
     b = config.parse_booking({"name": "b", "login": "me", "play": "machine",
                               "day": "Tuesday", "time": "4:30 PM", "length": 60, "courts": [8, "any"], "then": 30}, 1, errs)
@@ -108,7 +108,7 @@ def test_next_part_runs_on_the_main_court(tmp_path, monkeypatch):
     from wacbooker import creds
     from wacbooker.engine import RunResult, Slot
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
-    b = booking(then=30)  # Friday 3:00–4:30 PM, second session 4:30–5:00 PM
+    b = booking(then=30)  # Fri 3:00-4:30 PM main; second 4:30-5:00 PM
     cfg = config.Config(logins=[config.Login("me", "x")], bookings=[b])
     monkeypatch.setattr(config, "load", lambda *a: (None, cfg))
     monkeypatch.setattr(creds, "has_password", lambda u: True)
@@ -116,7 +116,7 @@ def test_next_part_runs_on_the_main_court(tmp_path, monkeypatch):
 
     async def fake_run(cfg_, pb, occ, log, first_courts=None):
         fc = first_courts() if callable(first_courts) else (first_courts or {})
-        court = 4 if pb.time == 900 else fc.get("me", pb.courts[0])  # the first part takes court 4
+        court = 4 if pb.time == 900 else fc.get("me", pb.courts[0])  # main part books court 4
         ran.append((pb.time, list(pb.courts), occ.day, court, fc))
         return RunResult("booked", "Booked: Ct " + str(court),
                          slot=Slot(occ.day.strftime("%m/%d/%Y"), pb.time, pb.length, court))
@@ -130,7 +130,7 @@ def test_next_part_runs_on_the_main_court(tmp_path, monkeypatch):
     assert runner.run_booking("b") == 0
     assert ran[-1] == (900, [5, 4, "any"], day, 4, {})
 
-    # The second session: the first part's court goes first.
+    # second session: main part's court tried first
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))
     assert runner.run_booking("b", "next") == 0
     assert ran[-1] == (990, [5, 4, "any"], day, 4, {"me": 4})
@@ -161,10 +161,10 @@ def test_next_books_even_when_the_main_part_didnt(tmp_path, monkeypatch):
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
 
     monkeypatch.setattr(clubtime, "now_central", lambda: main_w - timedelta(minutes=75))
-    assert runner.run_booking("b") == 1  # the first part lost its court
+    assert runner.run_booking("b") == 1  # main part: not booked
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))
-    assert runner.run_booking("b", "next") == 0  # the second session plays on its own
-    assert ran[-1] == (990, [5, 4, "any"], {})  # no anchor: courts as configured
+    assert runner.run_booking("b", "next") == 0  # second session books without an anchor
+    assert ran[-1] == (990, [5, 4, "any"], {})  # no anchor: configured courts
 
 
 def test_group_next_uses_each_members_main_court(tmp_path, monkeypatch):
@@ -187,7 +187,7 @@ def test_group_next_uses_each_members_main_court(tmp_path, monkeypatch):
     got = []
 
     async def fake_run(cfg_, pb, occ, log, first_courts=None):
-        # a coordinated run: one result per member, its own court
+        # group run: one result per member, own court
         fc = first_courts() if callable(first_courts) else (first_courts or {})
         got.append((pb.time, fc))
         return {m.login: RunResult("booked", "Booked",
@@ -245,8 +245,7 @@ def test_book_now_books_the_second_on_the_same_court(monkeypatch):
 
 
 def test_book_now_books_the_second_when_the_first_failed(monkeypatch):
-    # no 90-minute court is free that day, but 30-minute ones are: the first part fails,
-    # the second session still books.
+    # no 90-min court free; 30-min courts free: main fails, second still books.
     clock, site = _book_now_setup(monkeypatch, open_courts={90: [], 60: [5], 30: [5, 4, 3]})
     now = clubtime.now_central()
     d = (now + timedelta(days=3)).date()
@@ -263,8 +262,8 @@ def test_book_now_books_the_second_when_the_first_failed(monkeypatch):
 
 
 def test_book_now_defers_the_second_when_its_window_is_closed(monkeypatch):
-    # booked the moment the first window opens: the second session's window (it opens
-    # `length` minutes later) is still closed — it is left to its own scheduled task.
+    # booked when the main window opens: second window (opens `length` min later) still
+    # closed; left to its own task.
     fixed = datetime(2026, 12, 1, 12, 10, tzinfo=clubtime.CENTRAL)
     monkeypatch.setattr(clubtime, "now_central", lambda: fixed)
     now = fixed
@@ -288,8 +287,7 @@ def test_book_now_defers_the_second_when_its_window_is_closed(monkeypatch):
 
 
 def test_book_now_group_books_the_second_per_login(monkeypatch):
-    # a coordinated one-off at the moment the window opens: each login's second session
-    # goes first on the court that login's first part got.
+    # group one-off at window open: each login's second session tries its main court first.
     from wacbooker.engine import RunResult, Slot
     clock, site = _book_now_setup(monkeypatch)
     d = (clubtime.now_central() + timedelta(days=3)).date()
@@ -321,8 +319,7 @@ def test_book_now_group_books_the_second_per_login(monkeypatch):
 
 
 def test_book_now_group_defers_the_second_when_its_window_is_closed(monkeypatch):
-    # the coordinated version of the same: the second session's window is still closed
-    # while the first part books, so the second is left to its own task.
+    # group version: second window still closed while main books; left to its own task.
     from wacbooker.engine import RunResult, Slot
     fixed = datetime(2026, 12, 1, 12, 10, tzinfo=clubtime.CENTRAL)
     monkeypatch.setattr(clubtime, "now_central", lambda: fixed)
@@ -354,8 +351,7 @@ def test_book_now_group_defers_the_second_when_its_window_is_closed(monkeypatch)
 
 
 def test_book_now_group_books_the_second_when_the_first_failed(monkeypatch):
-    # the coordinated version of the single-login rule: the second session is still
-    # booked when the first part didn't — playing it alone is still play.
+    # group version: second booked even when main fails.
     from wacbooker.engine import RunResult, Slot
     clock, site = _book_now_setup(monkeypatch)
     d = (clubtime.now_central() + timedelta(days=3)).date()
@@ -440,7 +436,7 @@ def test_next_runs_while_the_main_run_holds_its_lock(tmp_path, monkeypatch):
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))
 
-    # the main run still holds its lock while the second session starts
+    # main run's lock is held; second still runs
     with runner.run_lock("b"):
         assert runner.run_booking("b", "next") == 0
     assert ran == [990]
@@ -465,7 +461,7 @@ def test_a_run_that_cannot_start_says_so(tmp_path, monkeypatch):
     next_w = clubtime.window_open(clubtime.slot_start(day, 16 * 60 + 30))
     monkeypatch.setattr(clubtime, "now_central", lambda: next_w - timedelta(minutes=75))
 
-    # another run of the second session is already going
+    # second-session run lock already held
     with runner.run_lock("b (second session)"):
         assert runner.run_booking("b", "next") == 1
     assert ran == []

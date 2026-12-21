@@ -1,5 +1,4 @@
-"""install.json: what setup and the app changed on this PC, so the uninstall undoes
-only that (and puts the wake-timer setting back the way it was)."""
+"""install.json: records changes made by setup and the app; uninstall reverts only those."""
 import json
 import subprocess
 
@@ -30,7 +29,7 @@ def test_record_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     assert paths.read_install_record() == {}
     paths.note_install("python", "winget")
-    paths.note_install("python", "python.org", only_if_missing=True)  # the first answer stays
+    paths.note_install("python", "python.org", only_if_missing=True)  # first recorded method kept
     paths.note_install("pwsh", "private")
     assert paths.read_install_record() == {"python": "winget", "pwsh": "private"}
     assert json.loads((tmp_path / "install.json").read_text(encoding="utf-8"))["pwsh"] == "private"
@@ -43,7 +42,7 @@ def test_wake_timers_remember_the_setting_before(tmp_path, monkeypatch):
     ok, _ = scheduler.enable_wake_timers()
     assert ok
     assert paths.read_install_record()["wake_timers_before"] == {"ac": 0, "dc": 2}
-    # turning them on again later doesn't overwrite what they were before the app
+    # repeat enable keeps the original wake_timers_before
     scheduler.enable_wake_timers()
     assert paths.read_install_record()["wake_timers_before"] == {"ac": 0, "dc": 2}
 

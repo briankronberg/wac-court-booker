@@ -2,7 +2,7 @@ from wacbooker import people
 from wacbooker import runner
 from wacbooker.site import family_from
 
-# Cells as the participants page's member table gives them: Name, Relationship.
+# Cells: [name, relationship] per member row.
 CELLS = [["Pat Member", "Main"], ["Alex Member", "Spouse"], ["Sam Member", "Child"],
          ["Lee Buddy", "Buddy"], ["Alex Member", "Buddy"], ["", "Buddy"]]
 
@@ -12,8 +12,7 @@ def test_family_is_everyone_but_main_and_buddies():
 
 
 def test_rows_as_the_page_gives_them_after_dropping_empty_cells():
-    # The page's first cell is the checkbox alone; the reader drops empty cells, so
-    # each row arrives as [name, relationship] (sometimes with more cells after).
+    # Rows: [name, relationship, ...extra cells]; empty cells are dropped.
     cells = [["Brian Kronberg", "Main"], ["Andrea Kronberg", "Spouse"], ["Nate Marshall", "Buddy"],
              ["Kid Kronberg", "Child", "extra"]]
     assert family_from(cells, "Brian Kronberg") == ["Andrea Kronberg", "Kid Kronberg"]
@@ -44,5 +43,5 @@ def test_keep_family_saves_what_a_session_saw(tmp_path, monkeypatch):
     from wacbooker.config import Login
     people.keep_family(Login("me", "u"), _Site())
     assert people.load_family("me") == ["Alex Member"]
-    people.keep_family(Login("me", "u"), object())  # a session that never staged changes nothing
+    people.keep_family(Login("me", "u"), object())  # no staged family: no change
     assert people.load_family("me") == ["Alex Member"]

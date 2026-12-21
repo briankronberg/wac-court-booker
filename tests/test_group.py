@@ -1,4 +1,4 @@
-"""Coordinated logins: Group hands every member a court, side by side when the sheet allows."""
+"""Group: one court per member; adjacent courts preferred."""
 from fakes import booking as fake_booking
 
 from wacbooker.config import Booking
@@ -28,7 +28,7 @@ def test_two_members_take_a_block_of_two():
 
 
 def test_a_pair_beats_a_lone_named_court():
-    # 5, 8 and 9 open with prefs [5, any]: the side-by-side pair 8+9 beats the lone 5
+    # open 5, 8, 9; prefs [5, any]: adjacent pair 8+9 chosen over lone 5
     g = Group(2)
     got = [g.chooser(i)(open_map(5, 8, 9), b([5, "any"]), set()) for i in range(2)]
     assert sorted(x.court for x in got) == [8, 9]
@@ -91,5 +91,5 @@ def test_a_member_can_pick_again_after_a_glitch():
     g = Group(2)
     assert g.pick(0, obl, b, set()).court == 3
     assert g.pick(1, obl, b, set()).court == 10
-    assert g.pick(0, obl, b, set()).court == 3   # the retry keeps its own court
+    assert g.pick(0, obl, b, set()).court == 3   # repeat pick returns the same court
     assert g.pick(1, obl, b, set()).court == 10

@@ -1,8 +1,7 @@
-"""The app's web page: a small server on 127.0.0.1 that the Start-menu shortcut opens.
+"""Local web page server on 127.0.0.1 (standard library only).
 
-Only Python's standard library. The page (web/index.html) talks to /api/... with a
-random token it gets through the URL's #fragment, and the server refuses any request
-whose Host isn't its own 127.0.0.1 address, so other websites can't reach it.
+web/index.html calls /api/... with a random token taken from the URL #fragment.
+Requests whose Host isn't 127.0.0.1 are refused.
 """
 from __future__ import annotations
 
@@ -27,8 +26,7 @@ from . import (__version__, APP_NAME, change, clubtime, config, creds, live, mai
                results, scheduler)
 from . import site as site_mod
 from .config import Booking, Login, PartKey
-# The HTTP handler, the jobs and the plain-words views live in webhttp, webjobs and
-# webviews; their names stay importable from here.
+# Re-exported from webhttp, webjobs and webviews.
 from .webhttp import CALENDAR_PAGE, PAGE, UserError, _log, make_handler  # noqa: F401
 from .webjobs import QUESTION_WAIT, Job, JobsMixin, send_test_email  # noqa: F401
 from .webviews import (booking_view, courts_text, md, names_text, parse_version,  # noqa: F401
@@ -37,19 +35,19 @@ from .webviews import (booking_view, courts_text, md, names_text, parse_version,
 REPO = "briankronberg/wac-court-booker"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
-IDLE_STOP = 180          # seconds without a heartbeat (window closed) before the server stops
+IDLE_STOP = 180          # seconds without a heartbeat before the server stops
 
 
 def _who(r: dict, cfg: config.Config, buddies: dict) -> str:
-    """Who a What happened row was for: the login's first name, then the partners it booked
-    with. A row with no login belongs to its booking's own login. A row's own partners win;
-    older rows take them from the booking's config. No partners (a ball machine, or a booking
-    that's gone) leaves just the name. Tests, cancels and notes have no who."""
+    """Label for a What happened row: first word of the login's name, then ' with ' and partners.
+    Row login defaults to the booking's login. A shared booking with no row login gives one
+    label per member, joined by '; '. Row partners override the booking's partners.
+    Test and cancel rows, and rows with no login, give ''."""
     if r.get("kind") in ("test", "cancel"):
         return ""
     b = cfg.booking(r["booking"]) if r.get("booking") else None
     if not r.get("login") and b is not None and b.also:
-        # no login on a booking several logins share: the row is about all of them
+        # No row login on a shared booking: one label per member login.
         return "; ".join(_who({**r, "login": m.login}, cfg, buddies) for m in b.members)
     login = r.get("login") or (b.login if b else None)
     if not login:
@@ -62,10 +60,8 @@ def _who(r: dict, cfg: config.Config, buddies: dict) -> str:
         m = next((m for m in b.members if m.login == login), None) if b else None
         partners = m.partners if m else []
     return f"{first} with {', '.join(partners)}" if partners else first
-FIRST_LOAD_WAIT = 300    # how long to wait for the page to load the first time
+FIRST_LOAD_WAIT = 300    # seconds to wait for the first page load before the server stops
 
-
-# ---------------------------------------------------------------- the app
 
 class WebApp(JobsMixin):
     def __init__(self):
@@ -87,7 +83,6 @@ class WebApp(JobsMixin):
         if self._live is not None:
             self._live.close()
 
-    # --------------------------------------------------- reading
     def state(self) -> dict:
         doc, cfg = config.load()
         now = clubtime.now_central()
@@ -151,7 +146,8 @@ class WebApp(JobsMixin):
                 "log_file": str(paths.log_file())}
 
     def clear_results(self, body: dict) -> dict:
-        """Hide every run so far from What happened (the history file and log are kept)."""
+        """Hide all runs so far from What happened; body {"restore": true} shows them again.
+        History file and log are not changed. Returns {"ok": True}."""
         if body.get("restore"):
             results.restore_view()
             _log("what happened: showing all runs again")
@@ -160,7 +156,6 @@ class WebApp(JobsMixin):
             _log("what happened: cleared")
         return {"ok": True}
 
-    # --------------------------------------------------- saving
     def _commit(self, doc: Any, what: str) -> dict:
         out = self.changes.save(doc, what)
         if out.saved:
@@ -200,7 +195,8 @@ class WebApp(JobsMixin):
             return out
 
     def _form_booking(self, cfg: config.Config, body: dict, old: Booking | None = None):
-        """The booking form's fields as a Booking (named 'x'), and any mistakes in them."""
+        """Booking form fields as a Booking named 'x', plus error messages.
+        Raises UserError for a missing login, start time, day or date."""
         login = str(body.get("login") or (cfg.logins[0].nickname if cfg.logins else ""))
         if not cfg.login(login):
             raise UserError("Add your club login first (Settings).")
@@ -361,7 +357,8 @@ class WebApp(JobsMixin):
             return out
 
     def email_password_set(self, body: dict) -> dict:
-        """The mail account's app password: straight into Credential Manager, never a file."""
+        """Store (or, with body "forget", delete) the mail app password in Credential Manager.
+        Returns {"ok": True}."""
         pw = str(body.get("password") or "")
         body["password"] = ""
         _, cfg = self._load()
@@ -389,7 +386,6 @@ class WebApp(JobsMixin):
         ok, msg = scheduler.enable_wake_timers()
         return {"ok": ok, "message": msg}
 
-    # --------------------------------------------------- updates
     def check_update(self, force: bool = False) -> dict:
         if self.update_cache and not force and time.time() - self.update_cache[0] < 3600:
             return self.update_cache[1]
@@ -414,7 +410,8 @@ class WebApp(JobsMixin):
         return out
 
     def desktop_shortcut(self) -> dict:
-        """(Re)create the desktop shortcut to this window, and remember the choice for setup."""
+        """(Re)create the desktop shortcut to this window and write the setup flag file.
+        Raises UserError on failure. Returns {"ok": True}."""
         target = web_exe()
         if not target.exists():
             raise UserError("Couldn't find the app's program. Run setup.cmd again.")
@@ -436,14 +433,15 @@ class WebApp(JobsMixin):
         if r.returncode or not link.exists():
             _log(f"desktop shortcut failed: {(r.stderr or r.stdout)[:300]}")
             raise UserError("Couldn't make the desktop shortcut. See the log for details.")
-        try:  # setup reads this, so updates keep refreshing the shortcut
+        try:  # flag file read by setup: 'Yes' once a desktop shortcut exists
             (paths.home() / "desktop-shortcut.txt").write_text("Yes\n", encoding="utf-8")
         except OSError:
             pass
         return {"ok": True}
 
     def name_player(self, body: dict) -> dict:
-        """The calendar: remember who a booker is (by the club's id for them), on this PC."""
+        """Save a booker's name for a club id on this PC. Body: id (int), club, name.
+        Returns {"ok": True, "shown": ...}. Raises UserError on bad input."""
         try:
             hid = int(body.get("id"))
         except (TypeError, ValueError):
@@ -458,7 +456,7 @@ class WebApp(JobsMixin):
         p = paths.log_file()
         if not p.exists():
             raise UserError("There's no log yet.")
-        os.startfile(str(p))  # noqa: S606 - opens in Notepad
+        os.startfile(str(p))  # noqa: S606
         return {"ok": True}
 
 
@@ -469,7 +467,7 @@ def web_exe() -> Path:
 
 def desktop_shortcut_path() -> Path:
     desk = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
-    try:  # the real Desktop folder, which OneDrive can move
+    try:  # known-folder Desktop (may be under OneDrive)
         import ctypes
         from ctypes import wintypes
         buf = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
@@ -518,14 +516,12 @@ class Server:
             self.app.close()
 
 
-# ---------------------------------------------------------------- opening the window
-
 def _instance_file() -> Path:
     return paths.home() / "web.json"
 
 
 def running_url() -> str | None:
-    """The URL of a server this user already has open, if it still answers."""
+    """URL of a running server that answers /api/ping with its token, else None."""
     try:
         info = json.loads(_instance_file().read_text(encoding="utf-8"))
         req = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}/api/ping",

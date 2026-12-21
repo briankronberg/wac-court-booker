@@ -33,11 +33,11 @@ def test_window_is_169_hours_before():
 
 
 def test_window_across_daylight_saving_is_absolute():
-    # DST ends Sun 2026-11-01. A Wed 11/04 6 PM CST slot opens 169 real hours earlier.
+    # DST ends 2026-11-01. Window is 169 elapsed hours before Wed 11/04 6:00 PM CST.
     st = ct.slot_start(date(2026, 11, 4), 18 * 60)
     w = ct.window_open(st)
     assert st.astimezone(timezone.utc) - w.astimezone(timezone.utc) == timedelta(hours=169)
-    assert w.strftime("%m/%d %H:%M") == "10/28 18:00"  # CDT wall clock, one hour later
+    assert w.strftime("%m/%d %H:%M") == "10/28 18:00"  # 18:00 CDT, not 17:00 (DST shift)
 
 
 def test_occurrences_weekly_and_one_off():

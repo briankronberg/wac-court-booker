@@ -20,15 +20,14 @@ class _HangingPage:
 
 
 def test_js_timeout_is_a_site_error_and_wait_for_retries():
-    """A page script that times out used to raise IndexError (from an empty message),
-    which skipped wait_for's retries and stopped the booking."""
+    """A timed-out page script raises SiteError; wait_for retries past it."""
     s = ClubSite("u", lambda: "", browser="hidden")
     s.page = _HangingPage()
 
     async def go():
         with pytest.raises(SiteError, match="timed out"):
             await s.js("1", timeout=0.05)
-        # wait_for swallows the SiteError and keeps polling until its own timeout.
+        # wait_for retries on SiteError until its own timeout, then returns None.
         orig = s.js
         s.js = lambda expr, arg=None: orig(expr, arg, timeout=0.05)
         assert await s.wait_for("1", 0.3, 0.05) is None

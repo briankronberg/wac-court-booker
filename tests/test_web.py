@@ -97,7 +97,7 @@ def test_save_edit_pause_skip_remove(srv):
     assert b["courts_text"].startswith("Court 5, then 4, then any court")
     assert len(b["runs"]) == 2 and len(b["upcoming"]) == 8
 
-    # Edit: the made-up name follows the change.
+    # Edit: the name is rebuilt from the new day and time.
     _, r = call(srv, "/api/booking", booking(old_name=b["name"], day=3, time=8 * 60))
     assert r["ok"] and r["name"] == "Thu 8:00 AM singles with Andrea"
 
@@ -124,8 +124,7 @@ def test_save_edit_pause_skip_remove(srv):
 
 def test_mistakes_come_back_in_plain_words(srv, monkeypatch):
     add_login(srv)
-    # Pin the club clock: 7 PM the night before, so tomorrow's 6 PM play (Prime Time, 24-hour
-    # window) is 23 hours ahead and its window opened an hour ago, at any run time.
+    # Club clock pinned to Dec 2 19:00: tomorrow's 18:00 play is 23 h ahead and its window opened 1 h ago.
     fixed = datetime(2026, 12, 2, 19, 0, tzinfo=clubtime.CENTRAL)
     monkeypatch.setattr(clubtime, "now_central", lambda: fixed)
     _, r = call(srv, "/api/booking", booking(partners=[]))
@@ -194,8 +193,7 @@ def test_remove_login_refused_while_bookings_use_it(srv):
 
 
 def test_also_login_saves_shows_and_cleans(srv):
-    """'Also book for another login at the same time': its login and partners are saved,
-    the My-bookings description says so, and leaving it out of an edit takes them out."""
+    """Also-login: saved with its partners, named in the booking's who text, removed when an edit omits it."""
     add_login(srv)
     st, r = call(srv, "/api/login", {"username": "jdoe", "password": "***"})
     assert st == 200 and r["ok"], r
@@ -224,7 +222,7 @@ def test_also_not_saved_for_ball_machines(srv):
 
 
 def test_then_booking_warns_when_the_second_task_is_missing(srv, monkeypatch):
-    """The second session is its own scheduled task; without it nothing would ever book it."""
+    """A 'then' (second session) is its own scheduled task: task status is not ok until it exists."""
     add_login(srv)
     _, r = call(srv, "/api/booking", booking(day=4, then=60))
     assert r["ok"], r
@@ -243,7 +241,7 @@ def test_then_booking_warns_when_the_second_task_is_missing(srv, monkeypatch):
 
 
 def test_blocker_booking_saves_and_warns_when_the_guard_task_is_missing(srv, monkeypatch):
-    """The guard slot is its own scheduled task, an hour before the booking's own."""
+    """Blocker: the guard is its own scheduled task; task status is not ok until it exists."""
     add_login(srv)
     _, r = call(srv, "/api/booking", booking(day=4, blocker=True))
     assert r["ok"], r
@@ -434,7 +432,7 @@ def test_clear_hides_runs_from_what_happened_but_keeps_the_history(srv):
     assert ok["ok"]
     _, r = call(srv, "/api/results")
     assert r["results"] == [] and r["hidden"] == 1 and r["cleared"]
-    # The history file itself is untouched (later runs read it).
+    # Clearing leaves the history file unchanged.
     assert "Ct 5" in paths.results_file().read_text(encoding="utf-8")
     _, r = call(srv, "/api/results?all=1")
     assert [x["message"] for x in r["results"]] == ["Ct 5"]
@@ -511,7 +509,7 @@ def test_each_row_says_who_it_was_for(srv, tmp_path):
     who = who_by_message(srv)
     assert who["dana row"] == "Dana with Sam Ortiz"
     assert who["me row"] == "Chris with Robert(Bob) Lane"
-    # a row with no login is about the whole booking (skipped, missed): both logins
+    # no login: the row applies to the whole booking, so both logins are listed
     assert who["no login row"] == "Chris with Robert(Bob) Lane; Dana with Sam Ortiz"
     assert who["own partners row"] == "Dana with Pat Lee"
 
@@ -559,14 +557,13 @@ def test_runs_after_a_clear_still_show(tmp_path, monkeypatch):
 
 
 def test_guard_rows_fold_into_the_booking_they_belong_to():
-    # 12/12: the guard's cancel row is written just before the booking's own row, so it
-    # read as if the guard went first. Its text is on the booking's row already.
+    # A guard-cancel row is dropped when the booking row's message already contains its text.
     from wacbooker import results
     g = {"kind": "run", "booking": "Sat", "day": "2026-12-19", "part": "blocker-cancel", "status": "cancelled",
          "login": "me", "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
     b = {"kind": "run", "booking": "Sat", "day": "2026-12-19", "part": "main", "status": "booked", "login": "me",
          "message": "Booked: Ct 5, Sat 12/19 7:00 AM, 90 min Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 5)."}
     assert results._folded([g, b]) == [b]
-    # the backstop's own cancel (no booking row says it) stays
+    # a cancel row that no booking row mentions stays
     lone = {**g, "message": "Cancelled the guard slot (6:30 AM to 7:00 AM on Ct 6)."}
     assert results._folded([lone, b]) == [lone, b]

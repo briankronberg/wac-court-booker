@@ -15,8 +15,8 @@ Say = Callable[[str], None]
 
 
 # ---------------------------------------------------------------- availability (read-only)
-# Free courts are read from the doubles list: it covers every hour, while singles in
-# Prime Time only lists courts 24 hours ahead. A court free for doubles is free.
+# Free courts come from the doubles list (covers every hour; singles Prime Time lists
+# only 24 h ahead). Free for doubles means free.
 
 def _court_list(courts: list[int]) -> str:
     c = [str(x) for x in courts]
@@ -24,7 +24,7 @@ def _court_list(courts: list[int]) -> str:
 
 
 def past_cut(day_minutes: list[bool], day, now: datetime) -> list[bool]:
-    """Today, times already gone can't be booked (the club page does the same)."""
+    """Mask today's minutes before now + 1 (set False). Other days are returned unchanged."""
     if day != now.date():
         return day_minutes
     cut = min(now.hour * 60 + now.minute + 1, len(day_minutes))
@@ -37,9 +37,8 @@ def read_at(now: datetime) -> str:
 
 def calendar_cells(avail: dict, day, now: datetime, known: list[str] | None = None,
                    players: dict | None = None) -> dict:
-    """The calendar window's data: for each court and half hour, 'open', 'booked'
-    (a member's reservation), 'closed' (a lesson, a block or the club's hours) or
-    'past'; and the half hours each ball machine is free."""
+    """Calendar data. cells[court][start] is 'open', 'booked', 'closed' or 'past' (start in
+    minutes after midnight, 30-minute slots); machines[k] lists the free starts."""
     starts = list(range(site_mod.FIRST_START, site_mod.LAST_END, 30))
     today_cut = now.hour * 60 + now.minute if day == now.date() else -1
     cells, who, hosts = {}, {}, {}
@@ -75,8 +74,8 @@ def calendar_cells(avail: dict, day, now: datetime, known: list[str] | None = No
 
 
 def courts_free(avail: dict, day, now: datetime, start: int, length: int, machine: str | None = None) -> list[int]:
-    """Courts free for the whole of start..start+length (with a ball machine: only the
-    courts it goes on, and only if the machine is free too)."""
+    """Courts free over [start, start+length) minutes. With `machine`: only its courts, and
+    the machine must be free too (else [])."""
     if machine:
         m = avail.get("machines", {}).get(machine)
         if not m or not site_mod.free_for(past_cut(m, day, now), start, length):
@@ -88,10 +87,11 @@ def courts_free(avail: dict, day, now: datetime, start: int, length: int, machin
 
 async def court_check_on(site: ClubSite, day, start: int, lengths: list[int], courts: list, say: Say,
                          machine: str | None = None) -> dict:
-    """Which courts are free right now at `start` on `day`, for each length (read-only)."""
+    """Read-only. Courts free at `start` (minutes) on `day` for each length in `lengths`.
+    Messages go to say(). Returns {'open': {length: courts}, 'conflict': reason or None}."""
     avail = await site.day_availability(day.strftime("%m/%d/%Y"), machines=bool(machine))
     now = clubtime.now_central()
-    if machine == "either":  # the Genie first, as a booking would
+    if machine == "either":  # genie first, as a booking does
         machine = "genie" if courts_free(avail, day, now, start, lengths[0], "genie") or not courts_free(
             avail, day, now, start, lengths[0], "regular") else "regular"
     when = f"{clubtime.fmt_time(start)} on {day:%a %b} {day.day}"
@@ -132,8 +132,8 @@ async def court_check_on(site: ClubSite, day, start: int, lengths: list[int], co
 # ---------------------------------------------------------------- reservations
 
 def reservation_view(r: dict, now: datetime) -> dict:
-    """A reservation from the report, for the page: its date (ISO), what it is, and
-    whether cancelling costs a fee (less than 24 hours to go) or it has started."""
+    """Reservation row for the page: ISO day, display `what`, span, `started`, and `fee`
+    (under 24 h to go and not started)."""
     d = datetime.strptime(r["date"], "%m/%d/%Y").date()
     start = clubtime.slot_start(d, r["start"])
     left = start - now
@@ -145,15 +145,15 @@ def reservation_view(r: dict, now: datetime) -> dict:
 
 
 async def reservations_on(site: ClubSite, frm, to, family: bool, say: Say) -> dict:
-    """The login's reservations from `frm` to `to` (dates), read-only."""
+    """Read-only. Reservations from `frm` to `to` (dates), each with its `host`."""
     say("Reading your reservations…")
     a, z = frm.strftime("%m/%d/%Y"), to.strftime("%m/%d/%Y")
     rows = await site.reservations(a, z, False)
     mine = {r["guid"] for r in rows}
-    if family:  # the report doesn't say whose; the ones not in your own list are family members'
+    if family:  # report omits the owner; items not in the own list are family members'
         rows = await site.reservations(a, z, True)
-    # Only the host can cancel a reservation. Your own list also has the ones a family
-    # member booked with you as a player, so every reservation's host is read from its page.
+    # Only the host can cancel. The own list includes reservations where you are a player,
+    # so each reservation's host is read from its page.
     hosts = {}
     if rows:
         say("Reading who booked each reservation…")
@@ -170,7 +170,7 @@ async def reservations_on(site: ClubSite, frm, to, family: bool, say: Say) -> di
 
 
 async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:
-    """Cancel one reservation the person chose in the app, then read it back."""
+    """Cancel one reservation chosen in the app; records and toasts it. Returns {'cancelled': guid}."""
     when = f"{datetime.strptime(r['date'], '%m/%d/%Y'):%a %b} {int(r['date'].split('/')[1])}, {clubtime.fmt_span(r['start'], r['end'] - r['start'])}"
     where = f" on court {r['court']}" if r.get("court") else ""
     say(f"Cancelling {when}{where}…")
@@ -185,7 +185,7 @@ async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:
 
 
 async def calendar_on(site: ClubSite, day, say: Say) -> dict:
-    """Every court's half hours on `day`, and the ball machines', for the calendar window."""
+    """Read-only. Calendar cells for all courts and ball machines on `day` (see calendar_cells)."""
     say("Reading the court sheet…")
     avail = await site.day_availability(day.strftime("%m/%d/%Y"), machines=True)
     return calendar_cells(avail, day, clubtime.now_central(), known_names(getattr(site, "member_name", "")),

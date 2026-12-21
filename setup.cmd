@@ -1,6 +1,5 @@
 @echo off
-rem WAC Court Booker setup. Double-click this file.
-rem Finds PowerShell 7, installing it if it's missing, then runs setup.ps1 with it.
+rem Installs or updates WAC Court Booker. Finds PowerShell 7 (installs it if missing), then runs setup.ps1 with it.
 setlocal
 set "PRIVATE_PWSH=%LOCALAPPDATA%\WAC Court Booker\pwsh\pwsh.exe"
 set "PWSH="
@@ -17,8 +16,8 @@ if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" (
   > "%LOCALAPPDATA%\WAC Court Booker\installed-pwsh.txt" echo winget
   goto run
 )
-rem No winget, or it failed: fetch PowerShell 7 into the app's own folder; no admin needed.
-rem Windows PowerShell 5.1 does this one download because it's the only PowerShell present.
+rem No winget or it failed: get-pwsh.ps1 installs PowerShell 7 to the app folder (no admin).
+rem Run under Windows PowerShell 5.1, the only PowerShell present.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0get-pwsh.ps1"
 if exist "%PRIVATE_PWSH%" set "PWSH=%PRIVATE_PWSH%"
 if exist "%PRIVATE_PWSH%" > "%LOCALAPPDATA%\WAC Court Booker\installed-pwsh.txt" echo private

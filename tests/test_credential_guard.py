@@ -1,5 +1,4 @@
-"""Windows Credential Guard stops Windows from starting tasks that run while signed out,
-so on such a PC the app refuses that setting and never asks for the Windows password."""
+"""Credential Guard on: signed-out tasks are refused; sync never asks for the Windows password."""
 import subprocess
 
 import pytest
@@ -7,7 +6,7 @@ import pytest
 from wacbooker import change, config, scheduler
 
 
-REAL_CREDENTIAL_GUARD = scheduler.credential_guard_running   # before any test monkeypatches it
+REAL_CREDENTIAL_GUARD = scheduler.credential_guard_running   # unpatched original
 
 
 @pytest.fixture(autouse=True)

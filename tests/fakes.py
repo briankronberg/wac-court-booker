@@ -38,8 +38,8 @@ class FakeSite:
                  stage_glitches: int = 0, login_fails: int = 0, bad_password: bool = False,
                  mine=None, forced_only=False, free_courts=None, grid=None, reload_s: float | None = None):
         self.clock = clock
-        # Like the real page: before the gate each check is a fresh load taking reload_s;
-        # a check within half a second of the last load does nothing (engine.WAITING).
+        # Before the gate, a check is a fresh load taking reload_s; a check within 0.5 s of
+        # the last load returns engine.WAITING.
         self.reload_s = reload_s
         self.last_fresh = -1e18
         self.loads: list[float] = []  # when each fresh load finished (rel to W)
@@ -61,10 +61,9 @@ class FakeSite:
         self.booked: list[Slot] = []
         self.calls: list[str] = []
         self.pending_unknown = False
-        self.forced_only = forced_only  # model the old behaviour: every press is sent
+        self.forced_only = forced_only  # every press is sent, including before the gate
         self.forced: list[bool] = []
-        # The day's court grid (what day_availability shows): every court open all day,
-        # minus `grid`'s taken (start, length) windows.
+        # day_availability: every free court open 05:00-22:00, minus grid's taken (start, length) windows.
         self.free_courts = free_courts or sorted({c for cs in (self.open_courts or {}).values() for c in cs})
         self.grid = dict(grid or {})
         self.cancelled: list[Slot] = []
@@ -118,7 +117,7 @@ class FakeSite:
         assert not self.pending_unknown, "pressed again over an unanswered commit"
         if self.reload_s is not None and self.rel() < self.gate_s and not force:
             if self.clock.now() - self.last_fresh < 0.5:
-                await self.clock.sleep(0.01)  # real ones take a few ms (14 in 0.1 s on 12/12)
+                await self.clock.sleep(0.01)
                 return Attempt(engine.NOT_READY, engine.WAITING)
             await self.clock.sleep(self.reload_s)
             self.last_fresh = self.clock.now()

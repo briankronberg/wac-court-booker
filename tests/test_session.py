@@ -1,5 +1,4 @@
-"""The club session (session.py): starting the browser, closing it, and what callers do
-when it won't start."""
+"""session.py: browser start with fallback, close, caller behaviour when start fails."""
 import asyncio
 from types import SimpleNamespace
 
@@ -49,7 +48,7 @@ def test_no_browser_starting_is_not_started(monkeypatch):
     _browsers(monkeypatch, set())
     with pytest.raises(session.NotStarted):
         asyncio.run(session.start(SimpleNamespace(browser="hidden"), LOGIN, lambda m: None))
-    _browsers(monkeypatch, set())  # a chosen browser isn't swapped for another
+    _browsers(monkeypatch, set())  # explicit browser: no fallback
     with pytest.raises(session.NotStarted):
         asyncio.run(session.start(SimpleNamespace(browser="chrome"), LOGIN, lambda m: None))
 
@@ -82,7 +81,7 @@ def test_a_group_login_whose_browser_wont_start_is_not_booked_and_the_other_stil
     monkeypatch.setattr(session, "start", start)
     out = asyncio.run(partrun.book(cfg, b, occ, clock, lambda m: None))
     assert out["me"].status == "booked"
-    # nothing was sent for that login, so it's plainly not booked
+    # login whose browser fails: not_booked with its message
     assert out["partner"].status == "not_booked" and "the browser didn't start" in out["partner"].message
 
 

@@ -38,7 +38,7 @@ def _md(d) -> str:
 
 
 def booking_lines(b: Booking, now: datetime, task: dict | None) -> list[str]:
-    """Menu 1's view of one booking: what it books, then when each upcoming run happens."""
+    """Lines for menu 1: the booking, its courts and login, upcoming runs, skips and task status."""
     t = clubtime.fmt_time
     end = (b.time + b.length) % (24 * 60)
     a, z = t(b.time), t(end)
@@ -133,7 +133,6 @@ class App:
         self.cfg = None
         self.reload()
 
-    # ------------------------------------------------------------ state
     def reload(self) -> None:
         self.doc, self.cfg = config.load()
 
@@ -149,7 +148,7 @@ class App:
         return True
 
     def commit(self, what: str) -> bool:
-        """Check the edited document, save it and re-save the scheduled tasks."""
+        """Validate and save the edited doc, then re-sync scheduled tasks. False (after reload) if invalid."""
         out = self.changes.save(self.doc, what)
         if out.errors:
             say("\nThat change wasn't saved:")
@@ -185,7 +184,8 @@ class App:
         return (people.load_buddies().get(nickname) or {}).get("names") or []
 
     def offer_family(self, login: Login) -> list[str] | None:
-        """Ask, then read the login's family members (a few seconds with a court in the cart)."""
+        """Ask, then read the login's family members (holds a court in the cart briefly; nothing booked).
+        Returns the names, [] if none, None if declined or not read."""
         say("  Family members on your club account aren't on the buddy list. The club site shows them\n"
             "  only on the page where you choose who's playing, which opens once a court is in your\n"
             "  cart. To read them, the app puts a quiet 30-minute court in your cart for a few seconds,\n"
@@ -203,7 +203,6 @@ class App:
         if login:
             self.offer_family(login)
 
-    # ------------------------------------------------------------ 1 show
     def show(self) -> None:
         if not self.explain_problems():
             return
@@ -224,7 +223,6 @@ class App:
             say("\nNote: this PC isn't on Central time. Times above are club (Central) time; "
                 "tasks start early enough to cover the difference.")
 
-    # ------------------------------------------------------------ 2/3 add, edit
     def pick_booking(self, title: str) -> Booking | None:
         i = choose(title, [f"{b.name}  ({b.describe()})" for b in self.cfg.bookings])
         return None if i is None else self.cfg.bookings[i]
@@ -241,7 +239,7 @@ class App:
         if family is None and login and buddies:
             family = self.offer_family(login)
         family = family or []
-        # Family members first, then buddies (a family member who's also a buddy shows once).
+        # Family first, then buddies; a name in both lists appears once.
         names = family + [n for n in buddies if n.lower() not in {f.lower() for f in family}]
         labels = {f"{n}  (family)" if n in family else n: n for n in names}
         if not names:
@@ -254,7 +252,7 @@ class App:
                 got = picker.pick(label, [lab for lab, n in labels.items() if n not in out],
                                   "Not listed? Choose the last row and type their full name.")
                 got = labels.get(got, got)
-                if got is None:  # Esc: take back the last pick (or keep the old partners)
+                if got is None:  # Esc: undo the last pick; with none, keep current partners if complete
                     if out:
                         out.pop()
                     elif len(current) == need:
@@ -348,8 +346,8 @@ class App:
                 say("  " + " ".join(e.replace("Booking 'x': ", "") for e in errs))
             else:
                 courts = b.courts
-        # The name is made from the booking (it labels the task, results and menus). An
-        # edited booking keeps a name typed by hand; a made-up name follows the changes.
+        # Auto name from the booking. An edited booking keeps a hand-typed name (one that
+        # differs from its auto name).
         others = [b.name for b in cfg.bookings if not old or b.name != old.name]
         name = config.auto_name(play, partners, day, one_off, minutes, others)
         if old and old.name != config.auto_name(old.play, old.partners, old.day, old.date, old.time, others):
@@ -380,7 +378,6 @@ class App:
             config.put_booking(self.doc, b, replace=old.name)
             self.commit(f"booking '{b.name}'")
 
-    # ------------------------------------------------------------ 4/5/6
     def remove(self) -> None:
         b = self.pick_booking("Remove which booking?")
         if b and yes(f"Remove '{b.name}' and its scheduled task?", False):
@@ -408,7 +405,6 @@ class App:
             return
         self.commit(change.pause(self.doc, b))
 
-    # ------------------------------------------------------------ 7 logins
     def logins(self) -> None:
         while True:
             opts = ["Add a login", "Test a login", "Read a login's buddy list", "Read a login's family members",
@@ -502,8 +498,7 @@ class App:
         self.commit(f"browser set to {br}")
 
     def set_signed_out(self) -> None:
-        # Turning it on is refused with Credential Guard; turning it off (a setting from
-        # before Credential Guard was on) still goes through.
+        # Turning on is refused while Credential Guard runs; turning off always goes through.
         if not self.cfg.run_signed_out and scheduler.credential_guard_running():
             say("  " + change.CREDENTIAL_GUARD_TEXT)
             return
@@ -522,7 +517,6 @@ class App:
             ok, msg = scheduler.enable_wake_timers()
             say(f"  {'Done: ' if ok else 'Not changed: '}{msg}")
 
-    # ------------------------------------------------------------ 8 test everything
     def test_everything(self) -> None:
         if not self.cfg.logins:
             say("Add a login first (7).")
@@ -563,7 +557,6 @@ class App:
                                             lambda q: yes(q, True)))
         say(f"  Test booking: {r}.")
 
-    # ------------------------------------------------------------ 9 results
     def show_results(self) -> None:
         rows = results.shown(15)[0]
         if not rows:
@@ -572,7 +565,6 @@ class App:
             say(f"{r['at'][:16].replace('T', ' ')}  {r['booking']}: {r['message']}")
         say(f"\nFull log: {paths.log_file()}")
 
-    # ------------------------------------------------------------ loops
     def loop(self) -> None:
         say(f"{APP_NAME} {__version__}")
         self.explain_problems()

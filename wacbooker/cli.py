@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def selftest(cfg, out: str | None, browser: bool, toast: bool = False) -> int:
-    """What a scheduled run depends on, checked from wherever this runs."""
+    """Check the install's prerequisites from this environment (no club sign-in).
+    Prints the report as JSON and writes it to `out` if given. Returns 0."""
     from . import creds, notify, paths, scheduler
     rep: dict = {"version": __version__, "python": sys.executable, "home": str(paths.home()),
                  "home_exists": paths.home().exists(), "config_exists": paths.config_file().exists(),
