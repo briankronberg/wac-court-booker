@@ -443,6 +443,108 @@ def test_clear_hides_runs_from_what_happened_but_keeps_the_history(srv):
     assert [x["message"] for x in r["results"]] == ["Ct 5"] and not r["cleared"]
 
 
+WHO_YAML = """\
+logins:
+  - nickname: me
+    username: jsmith
+  - nickname: dana
+    username: dsmith
+bookings:
+  - name: Sat 7:00 AM singles
+    login: me
+    play: singles
+    partners: ["Robert(Bob) Lane"]
+    day: Saturday
+    time: "7:00 AM"
+    length: 90
+    shorter_ok: true
+    courts: [5, 6, any]
+    also:
+      - login: dana
+        partners: ["Sam Ortiz"]
+  - name: Sat ball machine
+    login: me
+    play: machine
+    machine: either
+    partners: []
+    day: Saturday
+    time: "9:00 AM"
+    length: 60
+    courts: [2, 3, any]
+"""
+
+
+def who_home(tmp_path, buddies=None):
+    from wacbooker import paths
+    (tmp_path / "bookings.yaml").write_text(WHO_YAML, encoding="utf-8")
+    if buddies is None:
+        buddies = {"me": {"member": "Chris Doe"}, "dana": {"member": "Dana Smith"}}
+    paths.buddies_file().write_text(json.dumps(buddies), encoding="utf-8")
+
+
+def write_ledger(*rows):
+    from wacbooker import paths
+    paths.ensure()
+    paths.results_file().write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def ledger_row(message, login=None, **kw):
+    row = {"at": "2026-12-19T06:00:54-06:00", "kind": "run", "booking": "Sat 7:00 AM singles",
+           "status": "booked", "message": message, "part": "main", "day": "2026-12-26", "court": 6}
+    if login is not None:
+        row["login"] = login
+    row.update(kw)
+    return row
+
+
+def who_by_message(s):
+    _, r = call(s, "/api/results")
+    return {x["message"]: x["who"] for x in r["results"]}
+
+
+def test_each_row_says_who_it_was_for(srv, tmp_path):
+    who_home(tmp_path)
+    write_ledger(ledger_row("dana row", "dana", court=6),
+                 ledger_row("me row", "me", court=5),
+                 ledger_row("no login row", court=4),
+                 ledger_row("own partners row", "dana", court=3, partners=["Pat Lee"]))
+    who = who_by_message(srv)
+    assert who["dana row"] == "Dana with Sam Ortiz"
+    assert who["me row"] == "Chris with Robert(Bob) Lane"
+    # a row with no login is about the whole booking (skipped, missed): both logins
+    assert who["no login row"] == "Chris with Robert(Bob) Lane; Dana with Sam Ortiz"
+    assert who["own partners row"] == "Dana with Pat Lee"
+
+
+def test_who_uses_the_login_nickname_when_the_club_name_is_missing(srv, tmp_path):
+    who_home(tmp_path, buddies={"me": {"member": "Chris Doe"}})
+    write_ledger(ledger_row("dana row", "dana", court=6))
+    who = who_by_message(srv)
+    assert who["dana row"].startswith("dana with")
+    assert who["dana row"] == "dana with Sam Ortiz"
+
+
+def test_who_is_just_the_name_for_ball_machines_and_removed_bookings(srv, tmp_path):
+    who_home(tmp_path)
+    from wacbooker import results
+    write_ledger(ledger_row("ball row", "me", booking="Sat ball machine", court=2),
+                 ledger_row("removed row", "dana", booking="Gone booking", court=6),
+                 ledger_row("test row", kind="test", booking="test booking", status="booked", court=None),
+                 ledger_row("cancel row", kind="cancel", booking="Sat 7:00 AM singles", court=None))
+    results.note("Sat 7:00 AM singles", "booked", "booking note row")
+    results.note("", "booked", "note with no booking row")
+    _, page = call(srv, "/api/results")
+    who = {x["message"]: x["who"] for x in page["results"]}
+    assert who["ball row"] == "Chris"
+    assert who["removed row"] == "Dana"
+    # The page prefixes a test booking's message with its result, so match on the text.
+    assert [x["who"] for x in page["results"] if "test row" in x["message"]] == [""]
+    assert who["cancel row"] == ""
+    # no login on a booking two logins share: the note is about both
+    assert who["booking note row"] == "Chris with Robert(Bob) Lane; Dana with Sam Ortiz"
+    assert who["note with no booking row"] == ""
+
+
 def test_runs_after_a_clear_still_show(tmp_path, monkeypatch):
     monkeypatch.setenv("WACB_HOME", str(tmp_path))
     from wacbooker import results

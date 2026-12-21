@@ -217,7 +217,7 @@ def _report(b: Booking, part: PartKey, occ: clubtime.Occurrence, out: dict, log)
         for r in out.values():
             r.message += note
     for m in b.members:
-        results.attempt(b.name, occ.day, part, out[m.login], login=m.login)
+        results.attempt(b.name, occ.day, part, out[m.login], login=m.login, partners=m.partners)
     title, body = partrun.summary(b, out, part)
     notify.toast(title, body)
     log(f"done: {body}")

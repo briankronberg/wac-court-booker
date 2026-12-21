@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.11
+
+- **What happened says who each run was for.** When logins book together, each row now names the login and the partners it booked with, for example "Pat with Sam Ortiz" on one court and "Jo with Kim Park" on the other. A row about the whole booking (skipped or missed) names every login. Before, every row showed only the booking's name, which mentions just the first login's partner.
+
 ## 0.7.10
 
 - **Credential Guard is detected.** On a PC with Windows Credential Guard turned on (common with a Microsoft-account sign-in), Windows saves tasks that run while you're signed out but never starts them. The app now spots this: **Run while signed out** is greyed out, with a note saying why. Your bookings run while you're signed in instead (the screen can be locked), and the app never asks for your Windows password there.

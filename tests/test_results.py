@@ -19,6 +19,12 @@ def test_an_attempt_saves_what_later_runs_need():
     assert results.first_part_court("Sat", DAY, "me", "me") == 5
 
 
+def test_an_attempt_saves_the_partners_it_booked_with():
+    res = RunResult("booked", "Booked: Ct 6", slot=Slot("03/20/2027", 420, 90, 6))
+    results.attempt("Sat", DAY, results.MAIN, res, login="dana", partners=["Sam Ortiz"])
+    assert saved_rows()[0]["partners"] == ["Sam Ortiz"]
+
+
 def test_a_guard_slot_round_trips_until_it_is_cancelled():
     res = RunResult("booked", "Booked the guard slot", slot=Slot("03/20/2027", 390, 30, 6))
     results.attempt("Sat", DAY, results.GUARD, res, login="me")
