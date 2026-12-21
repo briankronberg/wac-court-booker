@@ -35,11 +35,14 @@ def outcome(booking: str, day: date, part: PartKey | str, status: str, message: 
 
 
 def attempt(booking: str, day: date, part: PartKey | str, res, *, login: str | None = None,
-            kind: str = "run") -> dict:
-    """The outcome of a booking attempt, from the engine's result."""
+            kind: str = "run", partners: list[str] | None = None) -> dict:
+    """The outcome of a booking attempt, from the engine's result. `partners` are the
+    people `login` booked with, so the page can say who the row was for."""
     slot = getattr(res, "slot", None)
     tries = getattr(res, "attempts", None) or []
     details = {"court": slot.court if slot else None, "slot": slot.describe() if slot else ""}
+    if partners is not None:
+        details["partners"] = list(partners)
     if part == GUARD:  # the main run reads these back to cancel it
         details.update(start=slot.start if slot else None, length=slot.length if slot else None)
     else:

@@ -71,7 +71,8 @@ async def book_now(cfg: Config, b: Booking, say: Say, clock=None) -> str:
         out = await partrun.book(cfg, pb, occ, clk, log, first_courts)
         for m in b.members:
             say(out[m.login].message)
-            results.attempt(b.name, b.date, p.key, out[m.login], login=m.login, kind="book-now")
+            results.attempt(b.name, b.date, p.key, out[m.login], login=m.login, kind="book-now",
+                            partners=m.partners)
         notify.toast(*partrun.summary(b, out, p.key))
         statuses.extend(r.status for r in out.values())
         first_courts = {l: r.slot.court for l, r in out.items() if r.booked and r.slot} or None

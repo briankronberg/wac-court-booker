@@ -143,7 +143,7 @@ def _finish_guard(b: Booking, occ: clubtime.Occurrence, out: dict, log) -> int:
     lines = []
     for m in b.members:
         r = out[m.login]
-        results.attempt(b.name, occ.day, results.GUARD, r, login=m.login)
+        results.attempt(b.name, occ.day, results.GUARD, r, login=m.login, partners=m.partners)
         if r.booked:
             lines.append(f"Guard slot booked: {r.slot.describe()}" + (f" for {m.login}" if b.also else ""))
         else:

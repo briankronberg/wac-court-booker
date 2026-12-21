@@ -1009,7 +1009,7 @@ async function renderResults(el) {
   const icon = (x) => x.status === "booked" ? ["good", "✓"] : x.status === "cancelled" ? ["plain", "↺"] : x.status === "skipped" ? ["plain", "↷"]
     : x.status === "unsure" ? ["meh", "?"] : ["bad", "✕"];
   const rows = r.results.map((x) => { const [c, s] = icon(x); return `<div class="result"><div class="ico ${c}" aria-hidden="true">${s}</div>
-    <div><div><b>${esc(x.kind === "test" ? "Test booking" : x.booking)}</b> <span class="muted small">· ${esc(x.when)}</span></div><div>${esc(x.message)}</div></div></div>`; }).join("");
+    <div><div><b>${esc(x.kind === "test" ? "Test booking" : x.booking)}</b> <span class="muted small">· ${esc(x.when)}</span></div>${x.who ? `<div class="small muted">${esc(x.who)}</div>` : ""}<div>${esc(x.message)}</div></div></div>`; }).join("");
   const empty = r.cleared && !RES_ALL ? `<p class="muted">Cleared. New runs show here.</p>`
     : `<p class="muted">Nothing has run yet. Your first booking shows here after its booking time.</p>`;
   let foot = "";

@@ -38,6 +38,30 @@ REPO = "briankronberg/wac-court-booker"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 IDLE_STOP = 180          # seconds without a heartbeat (window closed) before the server stops
+
+
+def _who(r: dict, cfg: config.Config, buddies: dict) -> str:
+    """Who a What happened row was for: the login's first name, then the partners it booked
+    with. A row with no login belongs to its booking's own login. A row's own partners win;
+    older rows take them from the booking's config. No partners (a ball machine, or a booking
+    that's gone) leaves just the name. Tests, cancels and notes have no who."""
+    if r.get("kind") in ("test", "cancel"):
+        return ""
+    b = cfg.booking(r["booking"]) if r.get("booking") else None
+    if not r.get("login") and b is not None and b.also:
+        # no login on a booking several logins share: the row is about all of them
+        return "; ".join(_who({**r, "login": m.login}, cfg, buddies) for m in b.members)
+    login = r.get("login") or (b.login if b else None)
+    if not login:
+        return ""
+    words = str((buddies.get(login) or {}).get("member") or login).split()
+    first = words[0] if words else login
+    if r.get("partners") is not None:
+        partners = r["partners"]
+    else:
+        m = next((m for m in b.members if m.login == login), None) if b else None
+        partners = m.partners if m else []
+    return f"{first} with {', '.join(partners)}" if partners else first
 FIRST_LOAD_WAIT = 300    # how long to wait for the page to load the first time
 
 
@@ -108,6 +132,8 @@ class WebApp(JobsMixin):
     def results(self, show_all: bool = False) -> dict:
         rows, hidden = results.shown(40, everything=show_all)
         rows = list(reversed(rows))
+        _, cfg = config.load()
+        buddies = people.load_buddies()
         out = []
         for r in rows:
             try:
@@ -120,7 +146,7 @@ class WebApp(JobsMixin):
                 msg = {"booked": "Booked", "cancelled": "Booked, then cancelled", "not_booked": "Not booked",
                        "unsure": "Unsure, check the club site"}.get(r.get("status"), r.get("status", "")) + f": {msg}"
             out.append({"when": when, "booking": r.get("booking", ""), "status": r.get("status", ""),
-                        "kind": r.get("kind", ""), "message": msg})
+                        "kind": r.get("kind", ""), "who": _who(r, cfg, buddies), "message": msg})
         return {"results": out, "hidden": hidden, "cleared": bool(results.cleared_at()),
                 "log_file": str(paths.log_file())}
 
