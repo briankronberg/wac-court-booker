@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from typing import Callable
 
-from . import clubtime, config, notify, results
+from . import clubtime, config, hours, notify, results
 from . import site as site_mod
 from .engine import SiteError, day_conflict
 from .site import ClubSite
@@ -36,10 +36,13 @@ def read_at(now: datetime) -> str:
 
 
 def calendar_cells(avail: dict, day, now: datetime, known: list[str] | None = None,
-                   players: dict | None = None) -> dict:
+                   players: dict | None = None, data: dict | None = None) -> dict:
     """Calendar data. cells[court][start] is 'open', 'booked', 'closed' or 'past' (start in
-    minutes after midnight, 30-minute slots); machines[k] lists the free starts."""
-    starts = list(range(site_mod.FIRST_START, site_mod.LAST_END, 30))
+    minutes after midnight, 30-minute slots within the club's hours for `day`; data = hours
+    data, default cached); machines[k] lists the free starts; hours describes the day."""
+    dh = hours.day_hours(day, data)
+    # Starts: 30-minute steps from opening (rounded up to :00/:30) while the slot ends by closing.
+    starts = [] if dh.closed else list(range(-(-dh.open // 30) * 30, dh.close - 29, 30))
     today_cut = now.hour * 60 + now.minute if day == now.date() else -1
     cells, who, hosts = {}, {}, {}
     players = players or {}
@@ -70,7 +73,8 @@ def calendar_cells(avail: dict, day, now: datetime, known: list[str] | None = No
     machines = {k: site_mod.open_starts(past_cut(v, day, now)) for k, v in avail.get("machines", {}).items()}
     return {"date": day.isoformat(), "courts": list(config.COURTS), "starts": starts, "cells": cells, "who": who, "hosts": hosts,
             "machines": machines, "machine_courts": list(site_mod.MACHINE_COURTS),
-            "machine_labels": {k: m["label"] for k, m in site_mod.MACHINES.items()}, "read_at": read_at(now)}
+            "machine_labels": {k: m["label"] for k, m in site_mod.MACHINES.items()}, "read_at": read_at(now),
+            "hours": {"open": dh.open, "close": dh.close, "note": dh.note, "closed": dh.closed}}
 
 
 def courts_free(avail: dict, day, now: datetime, start: int, length: int, machine: str | None = None) -> list[int]:
@@ -187,6 +191,7 @@ async def cancel_on(site: ClubSite, r: dict, say: Say) -> dict:
 async def calendar_on(site: ClubSite, day, say: Say) -> dict:
     """Read-only. Calendar cells for all courts and ball machines on `day` (see calendar_cells)."""
     say("Reading the court sheet…")
+    hours.refresh_if_stale()
     avail = await site.day_availability(day.strftime("%m/%d/%Y"), machines=True)
     return calendar_cells(avail, day, clubtime.now_central(), known_names(getattr(site, "member_name", "")),
                           load_players())

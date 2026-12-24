@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from . import clubtime
+from . import clubtime, hours
 from .config import Booking, PartKey
 
 
@@ -83,6 +83,8 @@ def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict 
         "prime": prime_note(b),
     }
     runs = []
+    weekly_occ = b.occurrences(now - clubtime.LATE_OK, 8) if weekly else []
+    hours_data = hours.load()
     prime = b.find_part(PartKey.PRIME)
     split = prime is not None
     for o in b.next_runs(now - clubtime.LATE_OK, 2):
@@ -100,10 +102,18 @@ def booking_view(b: Booking, now: datetime, task: dict | None, prime_task: dict 
     v["runs"] = runs
     if weekly:
         v["upcoming"] = [{"date": o.day.isoformat(), "label": md(o.day), "skipped": o.day in b.skip}
-                         for o in b.occurrences(now - clubtime.LATE_OK, 8)]
+                         for o in weekly_occ]
         v["skipping"] = [md(d) for d in sorted(b.skip) if d >= now.date()]
+        dates = [o.day for o in weekly_occ if o.day not in b.skip]
     else:
         v["upcoming"], v["skipping"] = [], []
+        dates = [b.date] if b.date else []
+    # Club hours (or holiday changes) that cut across this booking, one sentence per distinct message.
+    v["hours_notes"] = []
+    for d in dates:
+        msg = hours.conflict(d, b.time, b.time + b.length + (b.then or 0), hours_data)
+        if msg and msg not in v["hours_notes"]:
+            v["hours_notes"].append(msg)
     if not runs:
         v["task"] = {"ok": True, "text": "This date has passed. Remove it when you like."}
     elif not b.active:

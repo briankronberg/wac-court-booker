@@ -5,7 +5,7 @@ import json
 import time
 from datetime import date, datetime
 
-from wacbooker import views
+from wacbooker import clubtime, views
 from wacbooker import people
 from wacbooker import runner, site as S, web
 
@@ -14,6 +14,7 @@ from test_web import add_login, call, srv  # noqa: F401
 
 DAY = date(2026, 12, 4)
 EARLY = datetime(2026, 11, 26, 9, 0)  # now, before DAY
+OPEN_5_TO_10 = {"week": [[300, 1320]] * 7, "changes": {}}  # club hours for the tests that expect 5 AM to 10 PM
 
 
 def day_of(*ranges):
@@ -78,7 +79,7 @@ def test_day_availability_combines_court_service_and_club_hours():
 
 def test_calendar_cells_say_why_a_court_is_taken():
     av = asyncio.run(FakeApi(table()).day_availability("12/04/2026", machines=True))
-    data = views.calendar_cells(av, DAY, EARLY)
+    data = views.calendar_cells(av, DAY, EARLY, data=OPEN_5_TO_10)
     c3 = data["cells"]["3"]
     assert c3[480] == "booked" and c3[540] == "closed" and c3[600] == "open"
     assert data["starts"][0] == 300 and data["starts"][-1] == 1290
@@ -90,8 +91,36 @@ def test_calendar_cells_say_why_a_court_is_taken():
 def test_today_marks_past_times():
     av = asyncio.run(FakeApi(table()).day_availability("12/04/2026"))
     now = datetime(2026, 12, 4, 10, 10)
-    data = views.calendar_cells(av, DAY, now)
+    data = views.calendar_cells(av, DAY, now, data=OPEN_5_TO_10)
     assert data["cells"]["2"][570] == "past" and data["cells"]["2"][600] != "open" and data["cells"]["2"][630] == "open"
+
+
+def test_calendar_starts_follow_club_hours():
+    hrs = {"week": [[300, 1320]] * 5 + [[390, 1080], [300, 1320]], "changes": {}}  # Saturday 6:30 AM to 6:00 PM
+    av = asyncio.run(FakeApi(table()).day_availability("12/05/2026"))
+    out = views.calendar_cells(av, date(2026, 12, 5), EARLY, data=hrs)
+    assert out["starts"][0] == 390 and out["starts"][-1] == 1050
+    assert out["hours"] == {"open": 390, "close": 1080, "note": "", "closed": False}
+
+
+def test_closed_change_day_has_no_starts():
+    hrs = {"week": [[300, 1320]] * 7, "changes": {"2026-12-25": {"open": None, "close": None, "note": "Christmas"}}}
+    av = asyncio.run(FakeApi(table()).day_availability("12/25/2026"))
+    out = views.calendar_cells(av, date(2026, 12, 25), EARLY, data=hrs)
+    assert out["starts"] == [] and out["hours"]["closed"] is True and out["hours"]["note"] == "Christmas"
+
+
+def test_booking_warns_on_a_closed_change_date(monkeypatch):
+    from wacbooker import hours
+    from wacbooker.config import Booking
+    from wacbooker.webviews import booking_view
+    hrs = {"week": [[300, 1320]] * 7, "changes": {"2026-12-25": {"open": None, "close": None, "note": "Christmas"}}}
+    monkeypatch.setattr(hours, "load", lambda: hrs)
+    b = Booking(name="Fri", login="me", play="singles", partners=["Pat Lee"], day=4, time=1020, length=60, courts=[5, 4])
+    v = booking_view(b, datetime(2026, 12, 1, 9, 0, tzinfo=clubtime.CENTRAL), None)
+    assert v["hours_notes"] == [hours.conflict(date(2026, 12, 25), 1020, 1080, hrs)] and v["hours_notes"][0]
+    b.skip = [date(2026, 12, 25)]
+    assert booking_view(b, datetime(2026, 12, 1, 9, 0, tzinfo=clubtime.CENTRAL), None)["hours_notes"] == []
 
 
 def test_courts_free_with_a_ball_machine():

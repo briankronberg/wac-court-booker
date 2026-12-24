@@ -35,7 +35,8 @@ def test_calendar_uses_saved_names():
     from datetime import date, datetime
     avail = {"courts": {}, "booked": {3: [(480, 540, "Smi, A.", 123)], 4: [(480, 540, "Smi, A.", 456)],
                                       5: [(480, 540, "Not Shown", 0)]}}
-    out = views.calendar_cells(avail, date(2026, 12, 4), datetime(2026, 12, 1, 9, 0), [], {"123": "Alex Smithers"})
+    hrs = {"week": [[300, 1320]] * 7, "changes": {}}
+    out = views.calendar_cells(avail, date(2026, 12, 4), datetime(2026, 12, 1, 9, 0), [], {"123": "Alex Smithers"}, data=hrs)
     assert out["who"]["3"][480] == "A. Smithers" and out["hosts"]["3"][480] == [123, "Smi, A."]
     assert out["who"]["4"][480] == "A. Smi…" and out["hosts"]["4"][480] == [456, "Smi, A."]
     assert out["who"]["5"][480] == "Not Shown" and 480 not in out["hosts"]["5"]  # no saved name, no host id

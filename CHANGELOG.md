@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.13
+
+- **Calendar and time list follow the club's hours.** The court calendar and the booking form's start times match the posted hours, including holiday hours from the club's announcements. A booking that runs past a closing or holiday change is flagged on My bookings.
+
 ## 0.7.12
 
 - The README covers installing, the components setup installs, using and uninstalling the app; the design and developer notes are removed.

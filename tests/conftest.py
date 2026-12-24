@@ -30,6 +30,18 @@ def _no_credential_guard(request, monkeypatch):
     monkeypatch.setattr(scheduler, "credential_guard_running", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def _no_club_site(request, monkeypatch):
+    """Makes hours.fetch raise OSError so no test reaches thewac.com, except in test_hours."""
+    if request.module.__name__.endswith("test_hours"):
+        return
+    from wacbooker import hours
+
+    def offline(timeout=20):
+        raise OSError("no network in tests")
+    monkeypatch.setattr(hours, "fetch", offline)
+
+
 def saved_rows() -> list[dict]:
     """Rows of the results file, oldest first; [] if it does not exist."""
     from wacbooker import paths
