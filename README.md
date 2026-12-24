@@ -53,6 +53,8 @@ Open **WAC Court Booker** from the Start menu or your desktop. It opens in its o
 - **What happened:** every booking run, newest first, each naming the login and partners it was for.
 - **Settings:** your club login (test it, re-read your buddy list or family), wake timers, running while signed out, the clock check, a real test booking you can cancel straight after, an email after each booking, which browser the app uses, and a button that puts the shortcut on your desktop (or makes it again).
 
+The calendar and the booking form's start times follow the club's posted hours, including holiday hours announced on the club's Lake Country page. A booking that falls outside them is flagged on **My bookings**.
+
 Every change is saved and the scheduled tasks are rebuilt straight away. You can close the window any time: bookings run on their own.
 
 **Updates:** the app checks GitHub for a newer version each time it opens (or press **Check for updates** at the top). When there is one, it shows the download link and the steps.

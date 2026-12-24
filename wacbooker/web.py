@@ -22,7 +22,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import (__version__, APP_NAME, change, clubtime, config, creds, live, mail, notify, paths, people,
+from . import (__version__, APP_NAME, change, clubtime, config, creds, hours, live, mail, notify, paths, people,
                results, scheduler)
 from . import site as site_mod
 from .config import Booking, Login, PartKey
@@ -84,6 +84,7 @@ class WebApp(JobsMixin):
             self._live.close()
 
     def state(self) -> dict:
+        hours.refresh_in_background()
         doc, cfg = config.load()
         now = clubtime.now_central()
         try:
@@ -121,6 +122,7 @@ class WebApp(JobsMixin):
                          "email_password_saved": mail.has_password(mail.sender(cfg))},
             "other_timezone": local.utcoffset() != now.utcoffset(),
             "courts": list(config.COURTS),
+            "club_hours": hours.view(),
             "job": self.job.view() if self.job else None,
         }
 

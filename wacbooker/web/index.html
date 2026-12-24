@@ -452,6 +452,7 @@ function renderHome(el) {
       <div class="card-head"><h3>${esc(b.title)}</h3><span class="pill ${b.active ? "on" : "off"}">${b.active ? "On" : "Paused"}</span></div>
       <div class="facts"><div>${esc(b.who)}</div><div class="muted">${esc(b.courts_text)}${S.logins.length > 1 ? ` · login ${esc(b.login)}` : ""}</div></div>
       ${b.prime ? `<div class="banner ${b.prime.kind === "split" ? "warn" : "info"}" style="margin:10px 0 0"><p class="small" style="margin:0">${esc(b.prime.text)}</p></div>` : ""}
+      ${(b.hours_notes || []).map((t) => `<div class="banner warn" style="margin:10px 0 0"><p class="small" style="margin:0">${esc(t)}</p></div>`).join("")}
       ${runs ? `<div class="next"><h4>${b.weekly ? "Coming up (it repeats every week)" : "Coming up (just this once)"}</h4><ul>${runs}</ul></div>` : ""}
       ${b.skipping.length ? `<div class="task">Skipping: ${esc(b.skipping.join(", "))}</div>` : ""}
       <div class="task ${b.task.ok ? "muted" : "bad"}">${esc(b.task.text)}</div>
@@ -592,6 +593,26 @@ function primeFixes(f) {
   return out.slice(0, 3);
 }
 
+// Club hours for the form's day: {open, close, note} (open null when closed), or null if no day or hours data.
+function clubDay(f) {
+  const H = S && S.club_hours;
+  if (!H || (f.weekly ? f.day === null || f.day === undefined : !f.date)) return null;
+  if (f.weekly) { const [o, c] = H.week[f.day]; return { open: o, close: c, note: "" }; }
+  const ch = (H.changes || {})[f.date];
+  if (ch) return { open: ch.open, close: ch.close, note: ch.note || "" };
+  const [o, c] = H.week[(new Date(f.date + "T12:00:00").getDay() + 6) % 7];
+  return { open: o, close: c, note: "" };
+}
+
+// Start times (minutes) in the club's hours: 30-minute steps from opening while the slot ends by closing.
+function clubTimes(day) {
+  if (!day) { const out = []; for (let m = 5 * 60; m <= 21 * 60 + 30; m += 30) out.push(m); return out; }
+  if (day.open === null) return [];
+  const out = [];
+  for (let m = Math.ceil(day.open / 30) * 30; m + 30 <= day.close; m += 30) out.push(m);
+  return out;
+}
+
 function renderForm(el) {
   const f = form;
   const lg = loginOf(f.login);
@@ -657,8 +678,13 @@ function renderForm(el) {
     h += sec("Which date?", `<input type="date" id="f-date" min="${isoDay(new Date())}" value="${esc(f.date || "")}">`,
       "If the club already takes bookings for that time (a week ahead, or a day ahead in Prime Time), use Book Now. Otherwise Save booking books it the moment the club opens it.");
   }
-  const times = []; for (let m = 5 * 60; m <= 21 * 60 + 30; m += 30) times.push(m);
-  h += sec("What time do you start?", `<select id="f-time" aria-label="Start time"><option value="">Choose a time</option>${times.map((m) => `<option value="${m}" ${f.time === m ? "selected" : ""}>${fmtTime(m)}</option>`).join("")}</select>`);
+  const day = clubDay(f);
+  const times = clubTimes(day);
+  const off = f.time !== null && !times.includes(f.time);
+  if (off) { times.push(f.time); times.sort((a, b) => a - b); }
+  const dayClosed = day && day.open === null
+    ? `<p class="small muted" style="margin:8px 0 0">The club is closed that day${day.note ? ` (${esc(day.note)})` : ""}.</p>` : "";
+  h += sec("What time do you start?", `<select id="f-time" aria-label="Start time"><option value="">Choose a time</option>${times.map((m) => `<option value="${m}" ${f.time === m ? "selected" : ""}>${fmtTime(m)}${off && m === f.time ? " (club closed then)" : ""}</option>`).join("")}</select>${dayClosed}`);
   h += sec("How long?", `<div class="choices">${[30, 60, 90].map((L) => choice("length", L, `${L} min`)).join("")}</div>
      ${f.length > 30 ? `<label class="check"><input type="checkbox" id="f-shorter" ${f.shorter_ok ? "checked" : ""}> If no court has ${f.length} minutes, take a shorter time at the same start</label>` : ""}`);
   h += sec("Play again right after?", `<div class="choices">${choice("then", 0, "No")}${[30, 60, 90].map((v) => choice("then", v, `Yes, ${v} min`, f.time === null ? "" : `then ${spanText(f.time + f.length, v)}`)).join("")}</div>`,

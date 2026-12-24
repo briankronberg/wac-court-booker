@@ -136,6 +136,11 @@ function setTitle() {
 const WORD = { open: "Open", booked: "Booked", closed: "Blocked", past: "Past" };
 function draw(data) {
   SHOWN = data;
+  const H = data.hours;
+  if (H && H.closed) {
+    $("#body").innerHTML = `<div class="card"><p style="margin:0">The club is closed this day${H.note ? ` (${esc(H.note)})` : ""}.</p></div>`;
+    return;
+  }
   const courts = data.courts, mc = new Set(data.machine_courts || []), machines = Object.keys(data.machines || {});
   const anyOpen = courts.some((c) => Object.values(data.cells[String(c)]).includes("open"));
   let rows = "";
@@ -158,7 +163,8 @@ function draw(data) {
   }
   const head = courts.map((c) => `<th scope="col">Court ${c}${mc.has(c) ? `<small>ball machine OK</small>` : ""}</th>`).join("")
     + machines.map((k, i) => `<th scope="col" class="mach ${i ? "" : "sep"}">${esc((data.machine_labels[k] || k).replace(/^./, (x) => x.toUpperCase()))}</th>`).join("");
-  $("#body").innerHTML = (anyOpen ? "" : `<div class="card" style="margin-bottom:12px"><p style="margin:0">No court is open on this day right now.</p></div>`)
+  const hoursLine = H ? `<p class="muted" style="margin:0 0 10px">${H.note ? `Holiday hours (${esc(H.note)})` : "Club hours"}: ${fmtTime(H.open)} to ${fmtTime(H.close)}</p>` : "";
+  $("#body").innerHTML = hoursLine + (anyOpen ? "" : `<div class="card" style="margin-bottom:12px"><p style="margin:0">No court is open on this day right now.</p></div>`)
     + `<div class="wrap"><table><thead><tr><th class="time" scope="col">Time</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   document.querySelectorAll("button.cell.open").forEach((b) => (b.onclick = () => pick(+b.dataset.c, +b.dataset.m)));
   document.querySelectorAll("button.cell.booked").forEach((b) => (b.onclick = () => namePlayer(b.dataset.c, b.dataset.m)));
