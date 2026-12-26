@@ -150,3 +150,18 @@ def test_prime_skip_needs_a_booked_first_part_then_adds_any():
 def test_a_task_for_a_part_that_no_longer_exists_does_nothing():
     from wacbooker import runner
     assert runner.run_booking("Sat", "bogus") == 0
+
+
+def test_holiday_date_has_no_prime_time(monkeypatch):
+    """A one-off date with posted holiday hours books as one part, a week ahead."""
+    from wacbooker import hours, sitedata
+    data = {"week": [list(p) for p in hours.REGULAR],
+            "changes": {"2027-01-01": {"open": 390, "close": 960, "note": "New Year's Day"}}}
+    monkeypatch.setattr(hours, "load", lambda: data)
+    b = booking(day=None, date="2027-01-01", time="8:00 AM", length=90)
+    assert [(p.key, p.time, p.length, p.prime) for p in b.parts] == [(config.PartKey.MAIN, 480, 90, False)]
+    assert b.prime_kind == "none"
+    ordinary = booking(day=None, date="2027-01-04", time="8:00 AM", length=90)
+    assert ordinary.prime_kind == "split"
+    assert sitedata.machine_service("regular", "01/01/2027", 540, 60) == sitedata.MACHINES["regular"]["services"][0]
+    assert sitedata.machine_service("regular", "01/04/2027", 540, 60) == sitedata.MACHINES["regular"]["services"][1]

@@ -249,6 +249,12 @@ def day_hours(d: date, data: dict | None = None) -> DayHours:
     return DayHours(o, c)
 
 
+def holiday(d: date, data: dict | None = None) -> bool:
+    """True if d has posted holiday hours (or a closure). Prime Time does not apply then."""
+    data = load() if data is None else data
+    return d.isoformat() in data.get("changes", {})
+
+
 def conflict(d: date, start: int, end: int, data: dict | None = None) -> str:
     """'' if the club is open over [start, end) on d; otherwise one sentence saying why not."""
     h = day_hours(d, data)

@@ -17,7 +17,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from . import clubtime, paths
+from . import clubtime, hours, paths
 
 COURTS = (2, 3, 4, 5, 6, 8, 9, 10)
 LENGTHS = (30, 60, 90)
@@ -191,13 +191,21 @@ class Booking:
         return self.day if self.day is not None else (self.date.weekday() if self.date else None)
 
     @property
+    def prime_weekday(self) -> int | None:
+        """Weekday for Prime Time; None for a one-off date with holiday hours (no Prime Time)."""
+        if self.date is not None and hours.holiday(self.date):
+            return None
+        return self.weekday
+
+    @property
     def parts(self) -> list[Part]:
         """Parts in run order. Doubles is always one part; singles and machines split at
         Prime Time. "blocker" is 60 min before "main"; "next" starts at the booking's end."""
-        if self.play not in ("singles", "machine") or self.weekday is None:
+        wd = self.prime_weekday
+        if self.play not in ("singles", "machine") or wd is None:
             out = [Part(PartKey.MAIN, self.time, self.length, False)]
         else:
-            pieces = clubtime.split_prime(self.weekday, self.time, self.length)
+            pieces = clubtime.split_prime(wd, self.time, self.length)
             if len(pieces) == 1:
                 out = [Part(PartKey.MAIN, self.time, self.length, pieces[0].prime)]
             else:
@@ -209,8 +217,8 @@ class Booking:
             out.insert(0, Part(PartKey.GUARD, out[0].time - 60, 60, False))
         if self.then:
             prime = False
-            if self.play in ("singles", "machine") and self.weekday is not None:
-                prime = clubtime.split_prime(self.weekday, self.end, self.then)[0].prime
+            if self.play in ("singles", "machine") and wd is not None:
+                prime = clubtime.split_prime(wd, self.end, self.then)[0].prime
             out.append(Part(PartKey.NEXT, self.end, self.then, prime))
         return out
 

@@ -145,7 +145,7 @@ function draw(data) {
   const anyOpen = courts.some((c) => Object.values(data.cells[String(c)]).includes("open"));
   let rows = "";
   for (const m of data.starts) {
-    const prime = inPrime(data.date, m);
+    const prime = !(data.hours && data.hours.holiday) && inPrime(data.date, m);
     const mine = mineStart !== null && m >= mineStart && m < mineStart + mineLen;
     const cells = courts.map((c) => {
       const st = data.cells[String(c)][String(m)];
