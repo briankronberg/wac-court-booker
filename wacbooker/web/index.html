@@ -564,8 +564,13 @@ function formWeekday(f) {
   return (new Date(f.date + "T12:00:00").getDay() + 6) % 7;
 }
 // Prime Time part of booking f: null (not singles or machine, or wholly outside Prime Time), {kind:"all"}, or {kind:"split", main, prime}.
+// Weekday for Prime Time; null for a one-off date with holiday hours (no Prime Time then).
+function primeWeekday(f) {
+  if (!f.weekly && f.date && ((S && S.club_hours && S.club_hours.changes) || {})[f.date]) return null;
+  return formWeekday(f);
+}
 function primeOf(f) {
-  const wd = formWeekday(f);
+  const wd = primeWeekday(f);
   if (!["singles", "machine"].includes(f.play) || wd === null || f.time === null) return null;
   const p = splitPrime(wd, f.time, f.length);
   if (p.length === 1) return p[0].prime ? { kind: "all" } : null;
@@ -573,7 +578,7 @@ function primeOf(f) {
 }
 // Up to 3 {start, len} options for split bookings: start 05:00 to 21:30, len 30, 60 or 90, each wholly inside or outside Prime Time.
 function primeFixes(f) {
-  const wd = formWeekday(f), pt = primeOf(f);
+  const wd = primeWeekday(f), pt = primeOf(f);
   if (!pt || pt.kind !== "split") return [];
   const out = [], seen = new Set();
   const add = (start, len) => {

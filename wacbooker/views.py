@@ -74,7 +74,8 @@ def calendar_cells(avail: dict, day, now: datetime, known: list[str] | None = No
     return {"date": day.isoformat(), "courts": list(config.COURTS), "starts": starts, "cells": cells, "who": who, "hosts": hosts,
             "machines": machines, "machine_courts": list(site_mod.MACHINE_COURTS),
             "machine_labels": {k: m["label"] for k, m in site_mod.MACHINES.items()}, "read_at": read_at(now),
-            "hours": {"open": dh.open, "close": dh.close, "note": dh.note, "closed": dh.closed}}
+            "hours": {"open": dh.open, "close": dh.close, "note": dh.note, "closed": dh.closed,
+                      "holiday": hours.holiday(day, data)}}
 
 
 def courts_free(avail: dict, day, now: datetime, start: int, length: int, machine: str | None = None) -> list[int]:
