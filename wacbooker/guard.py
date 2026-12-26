@@ -5,7 +5,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from . import clubtime, config, notify, partrun, results, session
+from . import clubtime, config, hours, notify, partrun, results, session
 from . import site as site_mod
 from .config import Booking, Config, PartKey
 from .engine import Engine, SiteError, Slot
@@ -103,7 +103,7 @@ async def _guard_async(cfg: Config, b: Booking, occ: clubtime.Occurrence, log) -
             if claimed:  # coordinated logins: prefer courts next to a claimed one
                 order.sort(key=lambda c: not any(abs(c - o) == 1 for o in claimed))
             plan = plan_blocker(avail, occ.day, clubtime.now_central(), main.time, order, main_length,
-                                prime_weekday=occ.day.weekday() if b.play == "singles" else None)
+                                prime_weekday=occ.day.weekday() if b.play == "singles" and not hours.holiday(occ.day) else None)
             if plan is None:
                 res = RunResult("not_booked", f"No guard slot: no court is free in the hour before "
                                               f"{clubtime.fmt_time(main.time)} {occ.day:%a %m/%d}.")

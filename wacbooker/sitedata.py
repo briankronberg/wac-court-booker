@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime
 
-from . import clubtime, paths
+from . import clubtime, hours, paths
 from .engine import Slot
 
 
@@ -88,8 +88,9 @@ def machine_service(key: str, date: str, start: int, length: int) -> tuple:
     date m/d/Y; start, length in minutes."""
     m, d, y = (int(x) for x in date.split("/"))
     from datetime import date as _date
-    pieces = clubtime.split_prime(_date(y, m, d).weekday(), start, length)
-    prime = len(pieces) == 1 and pieces[0].prime
+    day = _date(y, m, d)
+    pieces = clubtime.split_prime(day.weekday(), start, length)
+    prime = len(pieces) == 1 and pieces[0].prime and not hours.holiday(day)
     return MACHINES[key]["services"][1 if prime else 0]
 
 

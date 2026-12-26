@@ -100,7 +100,7 @@ def test_calendar_starts_follow_club_hours():
     av = asyncio.run(FakeApi(table()).day_availability("12/05/2026"))
     out = views.calendar_cells(av, date(2026, 12, 5), EARLY, data=hrs)
     assert out["starts"][0] == 390 and out["starts"][-1] == 1050
-    assert out["hours"] == {"open": 390, "close": 1080, "note": "", "closed": False}
+    assert out["hours"] == {"open": 390, "close": 1080, "note": "", "closed": False, "holiday": False}
 
 
 def test_closed_change_day_has_no_starts():

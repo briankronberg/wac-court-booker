@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.14
+
+- **No Prime Time on holiday-hours dates.** On a date with posted holiday hours (such as New Year's Day) the club has no Prime Time, so a singles or ball-machine booking that runs past 9:00 AM or 5:00 PM books in one piece a week ahead, and Book Now works.
+
 ## 0.7.13
 
 - **Calendar and time list follow the club's hours.** The court calendar and the booking form's start times match the posted hours, including holiday hours from the club's announcements. A booking that runs past a closing or holiday change is flagged on My bookings.
